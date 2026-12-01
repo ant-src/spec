@@ -16,7 +16,8 @@ language as a programmer sees it, not the compiler or the runtime.
 - **Types are advisory.** `ant check` reads annotations and `ant run` discards them. The interpreter
   keeps only a type's name, as a tag, a record's field names in order, and each `type` declaration's
   body, which it resolves only for a type expression (section 4). No evaluation rule consults a
-  written type, except a type expression and the reflection functions (section 11, Reflect).
+  written type, except a type expression, the reflection functions (section 11, Reflect), and the
+  library functions that take a type value, such as `Json.decode` and `Json.encode` (`stdlib.md`).
 - **Minimal syntax.** The grammar needs one token of lookahead and no feedback from the type
   checker.
 
@@ -2431,8 +2432,7 @@ by static type would be unsound.
 ```ant
 func loadConfig(path: string): Result[Config, Error] {
   var text = try File.read(path)
-  var json = try Json.parse(text)
-  Result.ok(Config.fromJson(json))
+  Json.decode(text, type(Config), rejectUnknown: true)
 }
 ```
 
@@ -2455,8 +2455,7 @@ an `Ok`, and an `Err` holding `Error.wrap(r.error, context)` when it is an `Err`
 ```ant
 func loadConfig(path: string): Result[Config, Error] {
   var text = try File.read(path)
-  var json = try (Json.parse(text) | Result.wrapErr("parse ${path}"))
-  Result.ok(Config.fromJson(json))
+  Json.decode(text, type(Config), rejectUnknown: true) | Result.wrapErr("parse ${path}")
 }
 
 var config = try (loadConfig("app.json") | Result.wrapErr("load config"))
@@ -3890,8 +3889,8 @@ are, so `/a/i == /a/i`, `/a/si == /a/is`, `Regex.compile("a+", "i") == Ok{ value
 pattern renders as a literal that reads back to it: every `/` of the normalized source written `\/`
 and every line break `\n` or `\r`, so `/(?:)/` for the empty pattern, as JavaScript renders it;
 inside a `\Q...\E` span the span is closed and reopened around each, as `\E\/\Q`, `\E\n\Q`, or
-`\E\r\Q`. `Json.stringify` writes that rendering as a JSON string, and `Json.parse` gives it back as
-a string.
+`\E\r\Q`. `Json.stringify` writes that rendering as a JSON string, `Json.parse` gives it back as a
+string, and `Json.decode` at `Regex.Pattern` gives back the pattern.
 
 A `Match` is one match of the whole pattern: `text` is the matched text, `start` and `end` are its
 code point indices into `s`, so `String.slice(s, m.start, m.end)` is `m.text`, `groups[0]` is the
@@ -4333,9 +4332,11 @@ Test.name(): string                   // the current test's full name, as "parse
 Reflection: types as values, taken apart one level at a time, and values boxed with a type they
 belong to. A type expression `type(T)` makes a type value (section 4, Types as values); the
 functions here read its structure, box and unbox values, and build new values of a type known only
-at run time, checking each part. With these, typed decoding and encoding for a data format are
-ordinary library code, and the format keeps every policy: how a union is chosen, what a missing or
-unknown field means, how keys and numbers are spelled.
+at run time, checking each part. `Json.decode` and `Json.encode` are the library's own typed codec
+for JSON, with its policy (`stdlib.md`, Json). With these functions, typed decoding and encoding for
+another format, or another policy for JSON, are ordinary library code, and the format keeps every
+policy: how a union is chosen, what a missing or unknown field means, how keys and numbers are
+spelled.
 
 ```
 type Reflect.Type[T]                     // opaque: the type T as a value, written type(T)

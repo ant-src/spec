@@ -4,10 +4,11 @@ Companion to `ant-lang.md`. The core library, which every program needs, is sect
 specification. The namespaces here, and `Cmd`, a type with functions that reads like one, talk to
 the world outside the program, and they follow one rule: every operation that can fail returns a
 `Result` with `Error` as the error type, and nothing here panics on bad input, with these
-exceptions. `Json.stringify` panics on a value that contains itself or one with no JSON form, and
-`Time`, `Csv`, and `Crypto`, which are computation rather than I/O, panic where the core library
-would, on an argument that cannot be, as `int8(300)` does. The comment of each such function says
-when it panics. Blocking calls block only the calling goroutine (section 9).
+exceptions. `Json.stringify` and `Json.encode` panic on a value that contains itself or one with no
+JSON form, `Json.decode` and `Json.encode` on a type with no JSON form, and `Time`, `Csv`, and
+`Crypto`, which are computation rather than I/O, panic where the core library would, on an argument
+that cannot be, as `int8(300)` does. The comment of each such function says when it panics. Blocking
+calls block only the calling goroutine (section 9).
 
 A type a namespace declares is written through the namespace, `Json.Value` or `Http.Response`, since
 a namespace that no type declares is reached only through `.` (section 10, Namespaces), and a value
@@ -1329,32 +1330,58 @@ literal `Cmd.Pipeline{ cmds: [] }` can make, panics wherever it is run or given 
 
 ```
 type Value = null | bool | float64 | string | Array[Value] | Map[string, Value]
+type Raw = string   // a JSON value kept as its text
 
-Json.parse(text: string): Result[Json.Value, Error]
+Json.parse(text: string): Result[Json.Value, Error]                                              // Json.decode(text, type(Json.Value))
+Json.decode[T](text: string, t: Reflect.Type[T], rejectUnknown: bool = false): Result[T, Error]   // panics on a type with no JSON form
+Json.encode[T](t: Reflect.Type[T], value: T, indent: string = ""): string                       // panics on a type with no JSON form, and where Json.stringify panics
 Json.stringify[T](value: T, indent: string = ""): string   // records as objects without their tag, as String.from would; a set as an array of its members; a time value as its string; panics on a cyclic value, on one with no JSON form, or on a map key that is not a string
 ```
 
-`Json.Value` is a recursive alias through an array and a map, which section 4 allows. Numbers parse
-as `float64`; a program that needs integers converts with `Math.toInt`, which returns `null`
-wherever `int(x)` would panic: a fraction, a value outside the `int` range such as `1e30`, `NaN`, or
-an infinity. A decoder into records is a function per type: narrow the tree with `is`, build the
-record, and propagate errors with `try`, passing the path along so an error can say
-`$.servers[2].port`. Typed decoding and encoding are library code over reflection (`ant-lang.md`,
-section 11, Reflect): a walk of the type's shape that builds the value with the builders, or reads
-it with the readers, with the format's own policy for unions, missing fields, and numbers.
+`Json.decode` reads one JSON text into a value of the type `t` names: records, arrays, maps, sets,
+named primitives, time values and unions, each record built as a literal would build it, with its
+tag and its defaults. `Json.encode` writes a value as its type describes it, so that `Json.decode`
+reads the text back. `Json.parse` is `Json.decode` at `Json.Value`, whose members read every JSON
+value, for a document whose shape the program does not name. `Json.stringify` writes a value with no
+type named, as Go's `json.Marshal` does, and is the inverse of `Json.decode` only where the type
+reaches no union of two or more records (Unions). Both `decode` and `encode` take the type first
+among the parts a call infers from, so `Json.encode(type(Array[Shape]), [])` checks, and a generic
+function passes its own `Reflect.Type[T]` along.
 
-`parse` reads one JSON text as RFC 8259 defines it, with white space around the value and nothing
-else. An object is a map with its keys in the order of the text. One that repeats a name is `Err`,
-as in Go's `encoding/json/v2`, with `duplicate name "a"` and the line and column of the second, so
-`{"a": 1, "b": 2, "a": 3}` is `duplicate name "a" at line 1, column 18`: RFC 8259 leaves the meaning
-of such an object open, and two readers that take different values from it can be told different
-things by one text. Names are compared after their escapes are read, so `"a"` and `"\u0061"` are
-one.
+```ant
+type Debug = {}
+type Info = {}
+type Level = Debug | Info
+type Server = { host: string, port: int = 8080, tags: Array[string] = [] }
+type Config = { name: string, level: Level = Info{}, servers: Array[Server] }
+
+let text = `{"name": "prod", "level": "Debug", "servers": [{"host": "a.example"}]}`
+let config = try Json.decode(text, type(Config), rejectUnknown: true)
+println(config.servers[0])   // Server{ host: "a.example", port: 8080, tags: [] }
+println(config.level is Debug)   // true
+```
+
+`Json.Value` is a recursive alias through an array and a map, which section 4 allows. Its numbers
+are `float64`, so a program that reads a document whose shape it does not name converts with
+`Math.toInt`, which returns `null` wherever `int(x)` would panic; one that knows the shape decodes
+at its own type, where an `int` field reads every `int` exactly.
+
+### The text
+
+`decode` reads one JSON text as RFC 8259 defines it, with white space around the value and nothing
+else, and is `Ok` of a new value of type `T` or `Err` at the first fault in the text. Which texts
+are JSON never depends on the type: a part of the text that no slot reads is read all the same, and
+a fault there is `Err`.
+
+An object that repeats a name is `Err`, as in Go's `encoding/json/v2`, with `duplicate name "a"` and
+the line and column of the second, reported before its value is read, so `{"a": 1, "b": 2, "a": 3}`
+is `duplicate name "a" at line 1, column 18`: RFC 8259 leaves the meaning of such an object open,
+and two readers that take different values from it can be told different things by one text. Names
+are compared after their escapes are read, so `"a"` and `"\u0061"` are one.
 
 Arrays and objects nest at most 10000 deep, or 1000 on WebAssembly, whose stack is small; no
-document needs more, and deeper nesting is `Err`, as is a number too large for a `float64`, such as
-`1e400`; a number too small for one is `0.0` or the nearest value it has. The message of a text that
-stops before its value does is `unexpected end of JSON input`; of one that goes on after its value,
+document needs more, and deeper nesting is `Err`. The message of a text that stops before its value
+does is `unexpected end of JSON input`; of one that goes on after its value,
 `unexpected text after the JSON value`; and of any other malformed text, what was expected and what
 was found, with the line and column where it was found.
 
@@ -1363,17 +1390,247 @@ surrogate escape outside a pair encodes no text, and it is `Err`, as in Go's `en
 with the escape and where it is: `"\ud800"` is `unpaired surrogate \ud800 at line 1, column 2`. The
 escape is shown with lowercase digits.
 
-`Json.stringify` renders numbers as `String.from` does, so `1e21` is `1e+21`. `NaN` and the
-infinities have no JSON form, and `Json.stringify` panics on them, as Go's `encoding/json` refuses
-them, with `Json.stringify: NaN has no JSON form` or `Json.stringify: Infinity has no JSON form`
-(each of its panic messages begins `Json.stringify: `); writing `null`, as JavaScript does, gives
-text that reads back as something else. A value that contains itself has no JSON form, so
-`Json.stringify` panics with `cyclic value` where `String.from` would print `...`. Nor has `Bytes`,
-which JSON carries only in an encoding its reader must know, so `Json.stringify` panics on it and a
-program writes `Encoding.toBase64(b)` in its place. Nor has `Html`, which a program renders with
-`String.from` first. Nor has a function, `void`, a type, or a reference such as a channel, a
-`Random`, a `Mutex`, or a `File.Handle`, whose state JSON cannot carry, and `Json.stringify` panics
-on each wherever it is in the value, with a message that names it, such as
+### JSON forms
+
+| Type                                                            | JSON                                         |
+| --------------------------------------------------------------- | -------------------------------------------- |
+| `null`                                                          | `null`                                       |
+| `bool`                                                          | `true`, `false`                              |
+| a number type                                                   | a number (Numbers)                           |
+| `string`                                                        | a string                                     |
+| a named primitive type                                          | as its base, without the tag                 |
+| `Array[T]`, `Set[T]`                                            | an array                                     |
+| `Map[K, V]`, where `K` is `string` or a named primitive over it | an object, its entries in order              |
+| a named record type                                             | an object of its fields in declaration order |
+| a time type                                                     | its string, as `String.from` renders it      |
+| `Regex.Pattern`                                                 | its rendering as a string, `"/a+/i"`         |
+| `Json.Raw`                                                      | the value its text holds (Raw)               |
+| a union                                                         | the form of the member (Unions)              |
+
+Every row but the last two is what `Json.stringify` writes, and `decode` reads it back. A named
+primitive is read as its base and given its tag, so `"u-1"` at a `UserId` is `UserId("u-1")`. A set
+collapses members that repeat, as `Set.of` does. A time type is read by its parse function
+(`Time.parseInstant`, `Time.parsePlainDate`, and the others, `Time.parseZoned` with its default
+disambiguation, and `Time.zone` for a `Zone`), so a `Duration` takes `"PT30S"` and `"30s"` both. A
+`Regex.Pattern` is read from its rendering, which reads back to it (`ant-lang.md`, section 11,
+Regex). Nothing is converted on the way: `"80"` is not an `int`, `80` is not a `string`, and `null`
+fits only a type that has `null` as a member.
+
+No other type has a JSON form: `Bytes`, `Html`, `void`, a function type, an anonymous record type,
+the sync, random and resource types, the four types of `Reflect`, and an opaque type of a host. An
+anonymous record type has none since no value is ever made at one, and `Bytes` none since its reader
+must know the encoding; a program writes `Encoding.toBase64(b)` into a `string` field.
+
+### Records
+
+An object is read into a record type as a record literal with the same entries is checked. A member
+that names a field is read at the field's type; names match exactly, case included. A field the
+object leaves out takes its default, and a field with no default must be there:
+`$.servers[0]: missing field host`. When the object ends, `decode` checks that every field with no
+default is there, the first missing one in declaration order reported, and only then evaluates the
+defaults of the fields left out, in declaration order and afresh for each record, as a literal does
+(`ant-lang.md`, section 4, Field defaults). A default that panics leaves the call as a panic, and
+one that has run is not undone when a later part of the text is `Err`.
+
+A missing member and `null` are different, as a missing entry and `null` are in a literal:
+`nick: string | null` must be given, as `null` or a string, `nick: string | null = null` may be left
+out, and `"port": null` at `port: int = 8080` is `Err`.
+
+A member that names no field is skipped, so a server may add a field without breaking its clients;
+its value is still read as JSON, and a number there is checked for its form only, since no type
+gives it a range. With `rejectUnknown: true` such a member is `Err` in every record the call reads,
+`$.servres: unknown field of Config`, reported at its name before its value is read; that is the
+literal's own rule, and the one for a file a person edits, where `"prot": 9000` would otherwise
+leave `port` at its default and say nothing. `rejectUnknown` bears on record members alone.
+
+A field has the name the JSON has, and a keyword such as `type` or a name such as `created_at` is a
+field name, so `type Event = { type: string, created_at: Time.Instant }` reads
+`{"type": "push", "created_at": "2026-11-28T09:00:00Z"}`. An object whose names are data, or are not
+identifiers, such as `content-type` or `$ref`, is a `Map`.
+
+`encode` writes a record as `Json.stringify` does: every field, in declaration order, none left out
+for being `null` or equal to its default.
+
+### Numbers
+
+A float type takes any JSON number, rounded once from its decimal text to the nearest value the type
+has, as Go's `strconv.ParseFloat` with the type's size rounds it; one that rounds past the type's
+largest value is `Err`, `1e400` at a `float64` and `1e39` at a `float32`, and one too small for the
+type is `0.0` or the nearest value it has.
+
+An integer type takes a number written with no fraction and no exponent, in the type's range, and
+its digits are the value, so every `int` and `uint64` reads back exactly:
+`Json.decode("9007199254740993", type(int))` is `Ok` of `9007199254740993`. A number written any
+other way is `Err` at an integer type whatever its value, `1.0`, `1e3` and `80.5` alike, as Go's
+decoder refuses them and as Ant's own writer spells an `int` `1` and a float `1.0`. An unsigned type
+takes no sign, so `-0` is `Err` at a `uint64`, as in Go, and `0` at an `int`.
+
+Numbers are written as `String.from` renders them: an integer in full, a float with `.0` when
+integral, and `1e21` as `1e+21`. A JavaScript reader rounds an integer above 2^53, so a program that
+writes for one keeps a 64-bit id in a `string` field.
+
+### Unions
+
+A union is read by the kind of the JSON value. Each member reads one kind, and `Json.Raw` reads them
+all:
+
+| Kind    | Members that read it                                              |
+| ------- | ----------------------------------------------------------------- |
+| `null`  | `null`                                                            |
+| boolean | `bool`, a named primitive over it                                 |
+| number  | a number type, a named primitive over one                         |
+| string  | `string`, a named primitive over it, a time type, `Regex.Pattern` |
+| array   | `Array`, `Set`                                                    |
+| object  | `Map`, a record type                                              |
+
+A union with at most one member for each kind is read by kind and written with no mark:
+`string | null`, `int | string`, `Array[string] | string` and `Config | null`. `Json.Value` is such
+a union, one member per kind. A union in which two members read one kind has no JSON form, since
+both are written alike: `UserId | string`, `int | float64`, `Time.Instant | Time.PlainDate`,
+`Array[int] | Set[int]`, and `Config | Map[string, int]`. A union's members are a set, so the rule
+cannot be the first member that fits. `Json.Raw` shares a union with no other member, so
+`Json.Raw | null` has none either: a raw member that may be left out takes a default instead,
+`data: Json.Raw = Json.Raw("null")`.
+
+Records are the exception. In a union of two or more record types, which the tag alone tells apart
+(`ant-lang.md`, section 4, Tagged unions), each member is written with its name, as serde writes an
+enum by default:
+
+- a member with fields as an object of one member, whose name is the record's and whose value is the
+  record as an object: `{"Circle":{"radius":2.0}}`;
+- a member with no fields as its name, a string: `"Empty"`. An enumeration is written as its names.
+
+```ant
+type Circle = { radius: float64 }
+type Empty = {}
+type Shape = Circle | Empty
+
+Json.encode(type(Array[Shape]), [Circle{ radius: 2.0 }, Empty{}])   // [{"Circle":{"radius":2.0}},"Empty"]
+Json.encode(type(Circle), Circle{ radius: 2.0 })                    // {"radius":2.0}
+Json.decode(`{"Circle": {"radius": 1}}`, type(Shape))               // Ok{ value: Circle{ radius: 1.0 } }
+```
+
+The form follows from the slot's type and not from the value: the same `Circle` is `{"radius":2.0}`
+in a field of type `Circle` or `Circle | null`, and `{"Circle":{"radius":2.0}}` in a field of type
+`Shape`. The name is the declared name, as `String.from` of the type's `Reflect.Decl` renders it,
+with its owner for a prelude type, so `Ok[int]` is `"Ok"` and `Error.NotExist` is
+`"Error.NotExist"`; type arguments are not in it, since two instances of one record never share a
+union, and neither is the module, so a type imported as `Shapes.Circle` or under another name is
+`"Circle"`. Two members of one union with one name, `A.Circle | B.Circle` from two modules, have no
+JSON form; two fields that each hold one of them do.
+
+Reading takes one spelling more than writing gives. The name alone is the member with nothing given,
+so it reads any member whose fields all have defaults: with `type Retry = { times: int = 3 }`,
+`"Retry"` is `Retry{}`. The object form reads a member with no fields, `{"Empty":{}}`. The object
+has exactly one member, whatever `rejectUnknown` says, and its name is a member of the union. So a
+first field with a default on a member that had none changes the text written, from `"Start"` to
+`{"Start":{"urgent":false}}`, and each side still reads the other's.
+
+A union of two or more records reads objects and strings, so it holds no other member that reads
+either, and a member that gains or loses a field never takes its form away. Unions flatten, so with
+`type Label = { text: string }`, `Shape | Label` is one union of three records, and `Shape | null`
+is tagged as `Shape` is. A second record changes the form of the first: `Circle | null` is written
+bare and `Circle | Rect | null` tagged.
+
+### Raw
+
+A slot of type `Json.Raw`, a named primitive over `string`, is not read into a value. `decode`
+checks that it is JSON, as it checks a member it skips, and keeps its text from its first character
+to its last, white space and the spelling of numbers and strings as written. The program reads it at
+its own type once another member has said which, with a path that starts again at `$`:
+
+```ant
+type Event = { type: string, data: Json.Raw }
+type Counter = { value: int }
+
+for event in try Json.decode(body, type(Array[Event])) {
+  if event.type == "counter" {
+    println(try Json.decode(string(event.data), type(Counter)))
+  }
+}
+```
+
+`encode` and `Json.stringify` write a `Json.Raw` as its tokens as spelled, with only the white space
+between them following `indent`, as Go compacts and indents a `RawMessage`, and both panic on one
+whose text is not one JSON value, as `decode` reads one, with `Json.Raw is not JSON:` and the
+reason.
+
+### Errors
+
+Where the text is malformed, the `Err` has the message The text gives it. Where the text does not
+fit the type, the `Err` has the path of the value, what the type wants, what the text has, and the
+line and column where it was found: where the value starts, at the name for an unknown field, and at
+the object for a missing field. `kind` is `null`. The list below leaves the position out:
+
+```
+$.servers[1].port: want int, got "9000"
+$.servers[1].port: want int, got 80.5
+$.ratio: want float64, got 1e400
+$.servers[1]: missing field host
+$.servers[1].tags: want Array[string], got an object
+$.servres: unknown field of Config
+$.level: Level has no member named "debug"
+$.created: want Time.Instant, got "yesterday"
+$.limits["max-size"]: want int, got null
+$.shape: want Shape, got an empty object
+$.shape: want Shape, got an object of more than one member
+```
+
+The path starts at `$`; a field or a key that is an identifier follows a `.`, any other key is in
+brackets as a JSON string, and an array index is in brackets. The name of a tagged member is a part
+of the path, `$.shape.Circle.radius`. The type wanted renders as `String.from` renders it, an alias
+by its name; where a member of a union reads the value's kind and refuses the value, as `int`
+refuses `1.5` at `int | null`, the member is the type wanted. A scalar is shown as its JSON text,
+and an array or an object by the word.
+
+`decode` reads the text once and stops at the first fault in the order of the text, whether the text
+is malformed there or does not fit the type; a field left out is a fault where its object ends. So
+`{"port": "x", "other": }` at a record with `port: int` is `Err` for `$.port`.
+
+### No JSON form
+
+Whether a type has a JSON form depends on the type alone. `decode` and `encode` panic on a type with
+none before they read or write anything, every time they are called with it, with a message that
+names the field that reaches the fault, or the type itself, and the reason:
+
+```
+Json.decode: Upload.data: Bytes has no JSON form
+Json.decode: UserId | string: UserId and string are both read from a JSON string
+Json.encode: Shape | Map[string, int]: Circle and Map[string, int] are both read from a JSON object
+Json.decode: Map[int, string] has no JSON form: a JSON name is a string, and int is not
+Json.decode: { x: int } has no JSON form: an anonymous record type has none
+Json.decode: Scene.shape: two members are named Circle, declared at a.ant:3 and b.ant:7
+Json.decode: Json.Raw | null: Json.Raw reads every kind of JSON value, null included
+```
+
+A panic and not an `Err`, since the fault is in the program and no input changes it, and `ant check`
+does not report it, since a type may arrive through a `Reflect.Type[T]` parameter. A type that names
+itself is a type like any other, so `type Node = { value: string, next: Node | null = null }` has a
+JSON form.
+
+### Writing
+
+`encode` panics where `Json.stringify` does, and on a value that does not belong to `t` where it
+would read the value's member of a union, as `Reflect.valueOf` does; under `ant run` it trusts the
+rest (`ant-lang.md`, section 11, Reflect, Unchecked runs). For a type with a JSON form and a value
+`encode` writes, `Json.decode(Json.encode(t, v), t)` is `Ok` of a value `==` to `v`, except that the
+text may nest deeper than `decode` reads, which has a limit where `encode` has none, a tagged member
+counting two levels; a `Time.Duration` reads back with its fraction spread, equal under
+`Time.compareDuration` and not under `==`, which can merge two members of a set; and a `Json.Raw`
+reads back with the white space the writer gave it.
+
+`Json.stringify` writes what `encode` writes for a type with a JSON form whose unions hold at most
+one record each. It renders numbers as `String.from` does. `NaN` and the infinities have no JSON
+form, and `Json.stringify` panics on them, as Go's `encoding/json` refuses them, with
+`Json.stringify: NaN has no JSON form` or `Json.stringify: Infinity has no JSON form` (each of its
+panic messages begins `Json.stringify: `, and each of `encode`'s `Json.encode: `); writing `null`,
+as JavaScript does, gives text that reads back as something else. A value that contains itself has
+no JSON form, so `Json.stringify` panics with `cyclic value` where `String.from` would print `...`.
+Nor has `Bytes`, which JSON carries only in an encoding its reader must know, so `Json.stringify`
+panics on it and a program writes `Encoding.toBase64(b)` in its place. Nor has `Html`, which a
+program renders with `String.from` first. Nor has a function, `void`, a type, or a reference such as
+a channel, a `Random`, a `Mutex`, or a `File.Handle`, whose state JSON cannot carry, and
+`Json.stringify` panics on each wherever it is in the value, with a message that names it, such as
 `Channel has no JSON form`.
 
 A map becomes an object, and a JSON property name is a string, so every key of a map must be a
@@ -1391,8 +1648,8 @@ other, each member of an array or object goes on a line of its own, indented by 
 level of nesting, the closing bracket goes on a line of its own at its opening bracket's level, and
 `": "` follows a property name. An empty array or object stays `[]` or `{}`, and the text ends
 without a newline, as in JavaScript and Go. `indent` is a string so that a tab can be one, and
-`Json.stringify` panics on one that is not all spaces and tabs, since anything else would not be
-JSON.
+`encode` and `Json.stringify` panic on one that is not all spaces and tabs, since anything else
+would not be JSON.
 
 ```ant
 Json.stringify(Map{ "id": "x1", "tags": ["a"] }, indent: "  ")
