@@ -397,14 +397,16 @@ recursively for `.ant` files, leaving out directories whose names begin with `.`
 none is a usage error. With no path, it is `.`. Each module is checked once, however many of the
 files reach it, and each declaration file on its own. A program whose root has declaration files
 beside it is checked with their declarations in its prelude (section 10, Declaration files), and a
-module that such a program shares with the other files is checked with each. A program that cannot
-be loaded, for an error such as a syntax error, a missing module, an import cycle, or an import of a
-script, is reported and still checked as far as it can be read, so that one run reports every error;
-what follows only from a load error is not reported (`check.md` section 2). Each error is reported
-as a diagnostic that carries a code naming the rule it breaks; `check.md` defines the diagnostics,
-their text and JSON forms, the codes, and the exit status. Inference, bounds, and narrowing live
-here, and so does their cost. Every rule in this document that mentions a type is a checker rule,
-and a compile error is an error the checker reports.
+module that such a program shares with the other files is checked with each. Files are checked
+together when they have the same project file, and a script that pins packages in its imports is
+checked as a program of its own (`packages.md` section 5). A program that cannot be loaded, for an
+error such as a syntax error, a missing module, an import cycle, or an import of a script, is
+reported and still checked as far as it can be read, so that one run reports every error; what
+follows only from a load error is not reported (`check.md` section 2). Each error is reported as a
+diagnostic that carries a code naming the rule it breaks; `check.md` defines the diagnostics, their
+text and JSON forms, the codes, and the exit status. Inference, bounds, and narrowing live here, and
+so does their cost. Every rule in this document that mentions a type is a checker rule, and a
+compile error is an error the checker reports.
 
 `ant run file.ant` does no static work beyond parsing. It loads the import graph, so a syntax error
 anywhere stops the program before any module runs, and then it runs with annotations parsed and
@@ -2616,7 +2618,10 @@ that called the prelude function. A callback the prelude calls on a goroutine of
 `Parallel` does, has no caller there, so arguments that do not fit it panic in a frame of the
 function that called the prelude function, at that call. A path is the module's path as the program
 was given it: the entry file as on the command line, an imported module joined to its importer's
-directory. It runs past `f` to the goroutine's root. A panic in a deferred block replaces the one in
+directory. A module of a package (section 10, Packages) is named by its package instead, as
+`github.com/ant-src/yaml@1.2.0/parser.ant`: the package's path, `@`, its version, and the file's
+path from the package root, not its place in the store, so a trace reads the same on every machine.
+The trace runs past `f` to the goroutine's root. A panic in a deferred block replaces the one in
 progress (section 12), so `catch` sees the last. A caught panic is not reported. `Panic.raise(p)`
 panics with `p`'s message and trace, the trace unchanged, so a panic that a caller does not handle
 goes on as though it had not been caught; a later `catch` returns a new record equal to `p`, so
@@ -2930,10 +2935,10 @@ import "./geometry.ant" Geometry
 var d = Geometry.distance(p, q)
 ```
 
-The path is a file path relative to the importing file, extension included. There are no packages: a
-program is the files it imports. A module is identified by its canonical path, so two spellings of
-one file are one module. The path comes first so that an editor knows the module before the names
-are typed.
+The path names a file, extension included: one relative to the importing file, written from `./` or
+`../`, or one of a package (Packages, below). A module is identified by its canonical path, so two
+spellings of one file are one module. The path comes first so that an editor knows the module before
+the names are typed.
 
 Types and values import alike. A `type` export is its tag, so a record built in one module passes an
 `is` test written against the imported name in another, under whatever local name it was given. The
@@ -2996,6 +3001,57 @@ as fields (section 12, Expressions), and it tells a prelude namespace apart only
 assignment to one of its fields. The checker keeps each module's export table and each namespace's
 members so that `Geometry.Point` also resolves in a type.
 
+### Packages
+
+A **package** is a git repository of Ant files with an `ant.json` at its root, at a version
+(`packages.md`). A program lists the packages it uses in its **project file**, an `ant.json` of its
+own, each under a short name, and imports their files by that name. A program with no project file
+writes the package and its version in the import.
+
+```ant
+import "yaml" Yaml                // the package's main file
+import "yaml/schema.ant" Schema   // another file of it
+import "./config.ant" { Config }  // a file of the program
+```
+
+The path of an `import` takes one of four forms, told apart by its first segment, the text before
+the first `/`:
+
+| First segment      | Path                                                 | Names                                                                         |
+| ------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `.` or `..`        | `./file.ant`, `../dir/file.ant`                      | A file, relative to the importing file                                        |
+| A name             | `yaml`                                               | The `main` file of the dependency named `yaml`                                |
+| A name             | `yaml/dir/file.ant`                                  | That file of the dependency                                                   |
+| A host, with a `.` | `github.com/ant-src/yaml@1.2.0`, or with `/file.ant` | A pinned package, in a program with no project file (`packages.md` section 4) |
+
+A name starts with a letter and holds letters, digits, `_` and `-`. In the pinned form the package
+path runs to the `@`, and the version from there to the next `/` or to the end. A file may follow.
+Without one the `main` file is meant. `packages.md` section 1 gives the exact form of a name, a
+package path, a version and a file.
+
+Anything else is an error: an absolute path, and a path such as `"util.ant"`, whose message offers
+`"./util.ant"`.
+
+- **The project file.** A program's project file is the `ant.json` in the directory of its root
+  module or the nearest directory above, up to the root of the file system. The search starts from
+  the root module's real path, so a symlink to a script finds the project of the script. Every file
+  of the program outside the store of packages reads names through it. A file of a package reads
+  names through the `ant.json` at the root of its own package, `dependencies` only. So `yaml` may
+  mean different packages in two packages.
+- **The temporary directory.** An `ant.json` directly in the system's directory for temporary files
+  is not a project file, and the search goes on above it: any user of a machine can write the file,
+  and it would make one project of every script below.
+- **Containment.** A file in a package imports files of the same package by relative path, and its
+  declared dependencies by name, and nothing else. A relative path may not leave the package root, a
+  path after a name has no `..`, and a package holds no symlinks.
+- **Identity.** A module in a package is identified by the package's path, the line of its version
+  (`packages.md` section 2) and the file's path. Two names for one package are one module and one
+  set of types, and two lines of one package are two.
+- **Errors.** An import of a package that cannot be resolved is a load error, as a missing module is
+  (Scripts, below). `check.md` section 3 lists the cases under the codes `missing-module` and
+  `import`. What is wrong with a project as a whole, such as a lock that is missing or out of date,
+  is reported once and not at each import (`packages.md` section 5).
+
 ### Scripts
 
 A module with a statement at its top level is a **script**; any other module is a **library**. A
@@ -3051,11 +3107,12 @@ The exit status is `0` when the script body ends with its last item or returns a
 field and a newline have been written to standard error, an `Error` as its `message` alone and any
 other error through `String.from`, or when the main goroutine panics; and `2` when the program could
 not be loaded because of a syntax error, an import cycle, a missing module, an import of a script,
-or a read of a name that only a declaration file declares (Declaration files, below). `try` and
-`Result.unwrap` both end a script on an `Err`: `try` as an expected failure, reported as the error
-alone, and `unwrap` as a bug, reported as a panic with its stack trace. `Os.exit` ends the process
-with the status it is given and skips deferred blocks. A library given to `ant run` is initialized,
-and the program exits with `0`.
+an import of a package that the project file does not declare, a lock that is missing or out of date
+(`packages.md` section 5), or a read of a name that only a declaration file declares (Declaration
+files, below). `try` and `Result.unwrap` both end a script on an `Err`: `try` as an expected
+failure, reported as the error alone, and `unwrap` as a bug, reported as a panic with its stack
+trace. `Os.exit` ends the process with the status it is given and skips deferred blocks. A library
+given to `ant run` is initialized, and the program exits with `0`.
 
 The REPL that a bare `ant` starts runs each input as a script body of its own, whose declarations
 stay for the inputs after it: `return` ends the input, `try` returns an `Err` from it, `?? return`
@@ -3066,6 +3123,13 @@ would be. So `var page = try Http.get(url)` binds the response, or reports why t
 REPL `_` read as a value is the result the last input printed, for one that printed any; written, it
 still discards. A `let` holds for the rest of the session: a later input may declare other names
 again, but not a name bound by `let`, and it cannot assign one.
+
+The REPL has no root module. It reads the names of packages as a file in the current directory
+would: through the `ant.json` there or the nearest above and that project's lock, or with pinned
+imports when there is none (Packages, above). A relative path is resolved against the current
+directory. The REPL writes neither file, and an import that fails ends the input and not the
+session. A file read with `:load` is an input too: it reads names as the REPL does, and its relative
+paths are resolved against its own directory.
 
 An input that completes with a declaration or a result of type `void` prints nothing. Any other
 result except an `Err` is written to standard output as `println` writes it, with `String.from` and
@@ -3089,7 +3153,8 @@ keys.
 
 A file whose name ends in `_test.ant` is a **test file**. It is a library that may also hold `test`
 declarations, which `ant test` runs (`test.md`). `ant run` refuses a test file, and so does an
-`import` in a file that is not one; a test file may import another, for shared helpers.
+`import` in a file that is not one; a test file may import another of its own package, for shared
+helpers.
 
 ```ant
 // stack_test.ant
@@ -3124,16 +3189,24 @@ test "parse" {
 ```
 
 **Test files.** A test file holds `import`, `func`, `type`, `var`, and `test` declarations, and no
-top-level statement, which would make it a script. What it exports only another test file can
-import, so helpers shared by several test files live in one, such as `helpers_test.ant`.
+top-level statement, which would make it a script. What it exports only another test file of its
+package can import, so helpers shared by several test files live in one, such as `helpers_test.ant`.
 
 A test file sees only what it imports, but its imports reach every top-level declaration of a
 module, exported or not: a destructuring names private ones as it names exports, a namespace reads
 them with `.`, and the functions declared on an imported type come with it, private ones included.
-They do not reach the names that module imports, since there is no re-export. Any module may be
-imported so, wherever it lies, and nothing private leaks into a program, since only a test file can
-import a test file. A script cannot be imported (Scripts, above), so logic worth testing moves into
-a library the script imports.
+They do not reach the names that module imports, since there is no re-export. Any module of the test
+file's own package may be imported so, wherever it lies, and nothing private leaks into a program,
+since only a test file can import a test file. A script cannot be imported (Scripts, above), so
+logic worth testing moves into a library the script imports.
+
+**Packages.** A test file imports another test file, and reaches the names a module does not export,
+only inside its own package (Packages, above). The files of a package in the store are one package
+here, and the program's own files are another. From any other package a test file gets what every
+file gets: the exports of files that are not test files. So the tests of a project do not lean on a
+dependency's helpers or private names, which may change in any release. A name in the
+`devDependencies` of the project file may be imported only from a test file, and the
+`devDependencies` of a package are never read (`packages.md` section 1).
 
 **The `test` declaration.** `test`, a string literal, and a block:
 
@@ -3241,6 +3314,10 @@ checked, completed, and documented with no host at hand. `prelude.d.ant` is neve
 - Only the directory of the root module is searched, and not the directories above it or those of
   the modules the root imports. A module that is checked as a root of its own, as an editor checks
   the file it has open, sees the declaration files beside itself.
+- A package written for a host names what that host adds to the prelude. Its modules are checked as
+  every module of the program is: with the host's own signatures, or with the declaration files
+  beside the program's root. A declaration file inside a package is read only when a file beside it
+  is the program's root.
 - A name the host that loads the program provides is the host's: the checker takes the host's
   signatures for it, and what a declaration file declares on that name is not read. So a host may
   keep its signatures in such a file, give them to the program itself, and have them read once.

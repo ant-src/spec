@@ -24,6 +24,9 @@ ant test [flags] [path ...]
   `ant check` runs over the same files (section 4, Checking and running), so a run that passes is a
   run of files that check. When it reports an error no test runs (Check errors, below). `-nocheck`
   leaves the check out, and the tests then run as `ant run` runs a program, with types erased.
+- A test file may import the dev dependencies of its project (`packages.md` section 1), which are
+  fetched when a test file first needs them. The project's lock is checked once, before any test
+  runs, and a lock that is missing or out of date is a file that cannot be loaded (section 4).
 
 | Flag           | Meaning                                                                                                                                                    |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -137,11 +140,11 @@ subtest still running.
 
 ## 4. Exit status
 
-| Status | When                                                                                                                                                                                     |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`    | no test failed, including when tests were skipped and when there were none                                                                                                               |
-| `1`    | a test failed, the checker reported an error, or the time ran out                                                                                                                        |
-| `2`    | a file could not be loaded, because of a syntax error, an import cycle, a missing module, a bad import, or a read of a name that only a declaration file declares, or the usage is wrong |
+| Status | When                                                                                                                                                                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`    | no test failed, including when tests were skipped and when there were none                                                                                                                                                                          |
+| `1`    | a test failed, the checker reported an error, or the time ran out                                                                                                                                                                                   |
+| `2`    | a file could not be loaded, because of a syntax error, an import cycle, a missing module, a bad import, a package that could not be had (`packages.md` section 5), or a read of a name that only a declaration file declares, or the usage is wrong |
 
 A file may fail to load when it is run: under `-nocheck` any file that cannot be loaded, and with
 the check a test file that reads a name only a declaration file declares (`ant-lang.md` section 10,
