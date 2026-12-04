@@ -58,12 +58,13 @@ The words above, exactly:
   letters, digits, `-` and `.`, has a `.`, and starts with a letter or a digit. A segment holds
   letters, digits, `-`, `_`, `.` and `~`. Neither starts nor ends with `.`. Neither is a device name
   of Windows, alone or before a `.`, in any letter case: `con`, `prn`, `aux`, `nul`, `com1` to
-  `com9`, `lpt1` to `lpt9`. Nor does a segment end in `~` and digits. So a path has no `@`, `:`,
-  space or `..`, and is safe in an address and as a directory. A port or a user name is not written
-  in a path; git's own settings give them (section 7). The last segment does not end in `.git`, in
-  any letter case. That ending belongs to the address, and with it one repository would have two
-  paths (section 7). The error offers the path without it. A path whose first segment has no `.`,
-  such as `yaml`, is not a package path.
+  `com9`, `lpt1` to `lpt9`. Nor does a segment, or its part before the first `.`, end in `~` and
+  digits, as a short name of Windows does. So a path has no `@`, `:`, space or `..`, and is safe in
+  an address and as a directory. A port or a user name is not written in a path; git's own settings
+  give them (section 7). The last segment does not end in `.git`, in any letter case. That ending
+  belongs to the address, and with it one repository would have two paths (section 7). The error
+  offers the path without it. A path whose first segment has no `.`, such as `yaml`, is not a
+  package path.
 - **A version** is three numbers and an optional prerelease, `1.2.0` or `1.2.0-rc.1`, written and
   ordered as Semantic Versioning 2.0.0 says, with no `v` and no build part: `1.2.0-rc.1` is below
   `1.2.0`, and `1.10.0` is above `1.9.3`. Its tag is `v` and the version. Any other tag is not a
@@ -72,7 +73,8 @@ The words above, exactly:
   `/` or `@`, so the first segment of a repository path is never a name. A command name in `bin` has
   the same form.
 - **A file,** in `main`, in `bin` and after a name or a pin in an import, is a path from the package
-  root: segments joined by `/`, none of them empty, `.` or `..`.
+  root: segments joined by `/`, none of them empty, `.` or `..`. It has no `\` and no `:`, which
+  Windows reads as parts of a path.
 - **`ant.json`** is one JSON object in UTF-8. `main` is a string, and the other three fields are
   objects whose values are strings. A field or a name written twice is an error.
 
@@ -201,7 +203,9 @@ What follows from that:
   script (section 5).
 - A reader takes the package lines in any order, skips a blank line, and takes a line that ends in a
   carriage return and a newline, as a checkout on Windows may give, or a last line with no newline.
-  A line that is neither one of the two `#` lines nor three fields makes the lock malformed.
+  A line that is neither one of the two `#` lines nor three fields makes the lock malformed. So does
+  a format line that is not the first line or is written twice, and one whose number is not plain
+  digits: `v01` and `v+1` name no format.
 - A merge conflict is settled by keeping the lines of both sides and running `ant lock`. The four
   commands that write a lock (section 6) read only its package lines, for their hashes, and take any
   number of `requires` lines, so a lock with the lines of both sides is good enough for them. Two
@@ -305,11 +309,14 @@ selection. The version gives a directory of the store.
   another file would not be seen.
 - **The REPL** takes the steps at each input that imports a package, not when it starts, so a
   dependency added from another terminal is seen. A package that is loaded keeps its version for the
-  session: an input that would change it is an error whose message names `:reset`.
+  session: an input that would change it is an error whose message names `:reset`. Started in a
+  directory of a package in the store, it reads names as a file of that package at the root would.
 - **A file of the store as a root,** as when an editor opens a dependency, is read as a file of its
   own package. Its project file is the package's `ant.json`, with unknown fields ignored, and its
   lock is the package's own `ant.lock`, when the tree holds one. Both sections of that `ant.json`
-  are then read, as for any project file. The language server reports nothing for such a file.
+  are then read, as for any project file. The language server reports nothing for such a file. A
+  lock there that is out of date is a load error whose message names no command, since none writes a
+  lock in the store.
 - **A host that gives a program its sources,** as an embedding program and the playground do, has no
   project file and no store. A relative path works there as everywhere, and a name or a pinned path
   is `missing-module`, with a message that says packages cannot be loaded there.
@@ -331,8 +338,13 @@ selection. The version gives a directory of the store.
   above. `ant add` creates `ant.json` in the current directory when there is none. It refuses to in
   the system's directory for temporary files, where the file would not be a project file
   (`ant-lang.md` section 10, Packages). `ant lock` with a file works on that script.
+- In the store they change nothing. A command that is run in a directory of the store, or `ant lock`
+  with a file of it, is an error: a tree there holds what its package was published with (section
+  8).
 - Each changes all or nothing. `ant.json` and the lock are written only after everything was
-  selected and fetched.
+  selected and fetched, and when the second of the two cannot be written, the first gets back what
+  it held. A file that is a link is changed where the link points, and a file that is there keeps
+  its mode.
 - Each prints what changed in the lock to standard output: `+ path version` for a line added and
   `- path version` for a line removed. A version that changed is one of each. The lines are in the
   order of the lock, by path and then version. A line never changes its hash alone, since a version
@@ -389,8 +401,10 @@ would raise (section 4).
 4. When the store holds several, the tag has moved. The version is fetched again, the hash of what
    the server serves now is written, and a warning on standard error names the hashes.
 
-A version that selection reads and does not select gets no line. The four commands read its
-`ant.json` from the tree that rules 2 to 4 give.
+A version that selection reads and does not select gets no line, so no hash binds it. The four
+commands read its `ant.json` from the tree that the rules give. When that is rule 1 and the fetch
+brings another tree, the command reads the `ant.json` that came and goes on, and the tree does not
+enter the store. It is a failure only when the version is selected after all.
 
 ## 7. Fetching
 
@@ -431,6 +445,12 @@ git -C $dir cat-file --batch
 - **Credentials are git's.** Ant asks for none and keeps none. A private repository is fetched with
   what `git` on the machine already uses: a credential helper, a `.netrc`, or SSH in place of HTTPS
   through `url.<base>.insteadOf`.
+- **Settings are the user's and the system's.** Git does not read the settings of a repository
+  around the current directory. They would apply to the listing of the tags and not to the fetch,
+  and a directory that was unpacked from somewhere may hold a repository that is not the user's. Ant
+  sets `GIT_DIR` for every run: to `$dir`, or before there is one to a path that is no repository.
+  The variables that say where a repository's parts are, as a git hook sets them for its own, are
+  not passed on.
 - **Prompts.** Git's own are off, so a login that is refused is an error and not a question: Ant
   sets `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`, each where the user has not set it.
   Where the user's settings fetch through `ssh`, it may still ask for a passphrase or about a host
@@ -452,9 +472,14 @@ git -C $dir cat-file --batch
 - **File names.** A tree is refused whole when a machine could not hold it. A file's path has to be
   one that every system can write, by Go's rule for a file of a module (`module.CheckFilePath` of
   `golang.org/x/mod`). Each segment holds letters of any script, digits, spaces and
-  `!#$%&()+,-.=@[]^_{}~`, does not end in `.`, and is not a device name of Windows. And no two paths
-  may differ only in letter case, since a disk that does not tell case apart could not hold both. A
+  `!#$%&()+,-.=@[]^_{}~`, does not end in `.`, and is not a device name of Windows. Nor does a
+  segment end in a space, which Windows drops. And no two paths, of a file or of a directory, may be
+  the same to a disk that does not tell case apart, which could not hold both: equal by Unicode's
+  canonical caseless matching, as `Lib.ant` and `lib.ant` are, and `straße.ant` and `strasse.ant`. A
   package that one machine can store, every machine can.
+- **No `.git`.** A tree is refused as well when a segment of a path in it is `.git`, in any letter
+  case. Git commits no such path, and a repository can still be made to hold one. Git run in a
+  directory of the store would take it for a repository and run what its settings name.
 
 What fetching directly means:
 

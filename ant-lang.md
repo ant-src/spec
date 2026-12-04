@@ -3029,8 +3029,8 @@ path runs to the `@`, and the version from there to the next `/` or to the end. 
 Without one the `main` file is meant. `packages.md` section 1 gives the exact form of a name, a
 package path, a version and a file.
 
-Anything else is an error: an absolute path, and a path such as `"util.ant"`, whose message offers
-`"./util.ant"`.
+Anything else is an error: an absolute path, a path that is not relative and has a `\` or a `:`, and
+a path such as `"util.ant"`, whose message offers `"./util.ant"`.
 
 - **The project file.** A program's project file is the `ant.json` in the directory of its root
   module or the nearest directory above, up to the root of the file system. The search starts from
@@ -3040,7 +3040,8 @@ Anything else is an error: an absolute path, and a path such as `"util.ant"`, wh
   mean different packages in two packages.
 - **The temporary directory.** An `ant.json` directly in the system's directory for temporary files
   is not a project file, and the search goes on above it: any user of a machine can write the file,
-  and it would make one project of every script below.
+  and it would make one project of every script below. That directory is the one the environment
+  names, as Go's `os.TempDir` gives it, and `/tmp` and `/var/tmp` as well, where they exist.
 - **Containment.** A file in a package imports files of the same package by relative path, and its
   declared dependencies by name, and nothing else. A relative path may not leave the package root, a
   path after a name has no `..`, and a package holds no symlinks.
