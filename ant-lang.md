@@ -3041,8 +3041,10 @@ have the line too, and runs as any library given to `ant run` does.
 `ant version` prints the version of the `ant` command, as in `ant v0.1.0`: the release it was built
 from, or for a build from another commit a version after the last release that names the commit, as
 Go's pseudo-versions do (`ant v0.1.1-0.20261114133051-294775cc3c24`). It takes no arguments.
-`ant --version` is `ant version`, and `ant help`, `ant -h` and `ant --help` print the usage of every
-command; `-h` or `--help` right after a command prints that command's usage. Each exits with `0`.
+`ant --version` is `ant version`. `ant help`, `ant -h` and `ant --help` list the commands with what
+each does. `ant help` before a command, or `-h` or `--help` right after it, prints that command's
+usage, what it does, and the flags it takes, and `ant help code` takes a subcommand after it as
+`ant code` does. Each writes to standard output and exits with `0`.
 
 The exit status is `0` when the script body ends with its last item or returns anything but an
 `Err`; `1` when it returns an `Err`, after its deferred blocks have run and the `Err`'s `error`
