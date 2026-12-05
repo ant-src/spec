@@ -143,12 +143,13 @@ followed by a point always begins a float. The prefixes and the `e` of an expone
 `0XFF`, `0O7`, `0B1`, and `1E9` are errors; hexadecimal digits may be either case. A decimal
 integer, or the digits before a float's point, start with `0` only when they are `0`: `0`, `0.5`,
 and `0e3` are fine, while `007` and `00.5` are errors, since other languages read `007` as octal,
-which Ant writes `0o7`. There are no numeric suffixes: an integer literal is always an `int` and a
-float literal is always a `float64`; the units of a duration literal, below, are the only letters
-that can follow a number. `1` is never a float; write `1.0`. Other numeric types are reached through
-a conversion, as in `byte(255)` or `float32(1.5)`. An integer literal that does not fit an `int` is
-a syntax error, so the most negative `int` is written `Math.minInt`. So is a float literal out of
-the range of `float64`: one so large that it would round to infinity, such as `1e400`, or one whose
+which Ant writes `0o7`. There are no numeric suffixes: an integer literal is an `int` and a float
+literal is a `float64`, except as the initializer of a declaration that writes another numeric type
+(section 4, Inference); the units of a duration literal, below, are the only letters that can follow
+a number. `1` is never a float; write `1.0`. Elsewhere, other numeric types are reached through a
+conversion, as in `byte(255)` or `float32(1.5)`. An integer literal that does not fit an `int` is a
+syntax error, so the most negative `int` is written `Math.minInt`. So is a float literal out of the
+range of `float64`: one so large that it would round to infinity, such as `1e400`, or one whose
 digits are not all zero but that would round to `0.0`, such as `1e-400`.
 
 A duration literal is a span of hours and smaller units, written as in Go: `500ms`, `2h30m`, `1.5s`.
@@ -465,17 +466,23 @@ Numeric types never mix. Convert explicitly by calling the target type as a func
 ten numeric names is a prelude function that takes any numeric value, and it is a value in its own
 right, so `Array.map([72, 105], byte)` builds an `Array[byte]`. A conversion to an integer kind must
 be exact: a fraction, a value out of range, `NaN`, or an infinity panics, and truncation is spelled
-`int(Math.trunc(x))`. A conversion to a float kind rounds to the nearest representable value and
-never panics. Section 12 has the table. `string` and `bool` are callable too, but only to unwrap a
-named primitive type (see Named primitive types) or as the identity on their own kind. Parsing is
-`String.toInt` and `String.toFloat`; rendering is `String.from`.
+`int(Math.trunc(x))`. When the argument is a number literal, alone or after a unary `-`, a
+conversion that would panic is a compile error instead, as `int8(300)` and `byte(-1)` are. A
+conversion to a float kind rounds to the nearest representable value and never panics. Section 12
+has the table. `string` and `bool` are callable too, but only to unwrap a named primitive type (see
+Named primitive types) or as the identity on their own kind. Parsing is `String.toInt` and
+`String.toFloat`; rendering is `String.from`.
 
 ```ant
 var n = 7
 var ratio = float64(n) / 2.0      // 3.5
 var small = int8(n)               // ok
-var bad = int8(300)               // panic: out of range
+var bad = int8(n * 100)           // panic: out of range
+var worse = int8(300)             // compile error: out of range
 ```
+
+A declaration that writes a numeric type takes a number literal as it is, as in
+`let mask: byte = 0xFF` (see Inference).
 
 ### Records
 
@@ -626,7 +633,8 @@ var e = Config{ host: "example.com" }            // e.headers is a new, empty ma
 ```
 
 The checker checks each default against its field's type as the expected type, so `[]`, `Map{}`, and
-`null` need no annotation. In a generic record the type parameters are rigid in a default, as in a
+`null` need no annotation, and a number literal takes a numeric field type, as `size: uint16 = 512`
+does (see Inference). In a generic record the type parameters are rigid in a default, as in a
 generic function's body: `type Bag[T] = { items: Array[T] = [] }` is fine for every `T`, and
 `type Box[T] = { value: T = 0 }` is a compile error. An omitted field takes no part in solving a
 literal's type arguments, so `Bag{}` fixes nothing and needs an expected type, as `[]` does:
@@ -1426,10 +1434,40 @@ expression has the union of the branch types, with `never` dropped, so
 branch of `[]` or `Map{}` takes nothing from the others, so it needs an expected type, and
 `let keys: Array[string] = if v is Map { v.keys() } else { [] }` annotates.
 
-Literals get no help from context: an integer literal is always `int`, a float literal always
-`float64`, and a string literal never carries a tag. `var id: UserId = "u-1"` is a compile error and
-`UserId("u-1")` is the spelling, because the interpreter never sees the expected type (see Named
-primitive types).
+Literals get no help from context: an integer literal is `int`, a float literal `float64`, and a
+string literal never carries a tag. `var id: UserId = "u-1"` is a compile error and `UserId("u-1")`
+is the spelling, because the interpreter never sees the expected type (see Named primitive types).
+
+One case is settled by the parser instead, so that both commands see it: a declaration that writes a
+numeric type beside a number literal. When the initializer of an annotated `let` or `var`, a field
+default, or a parameter default is a number literal, alone or after a unary `-`, in parentheses or
+not, and the written type is one of the numeric type names, `int8` to `int64`, `uint8` to `uint64`,
+`int`, `byte`, `float32`, or `float64`, the literal has the written type. Prelude names cannot be
+shadowed (section 10), so the name alone says which type it is. An integer literal takes any of
+them, a float literal only a float type.
+
+```ant
+type Deploy = {
+  replicas: uint16 = 1,          // a uint16
+  ratio: float32 = 0.5,          // a float32
+  timeoutSeconds: float64 = 30,  // a float64
+}
+
+let mask: byte = 0xFF
+let low: int8 = -128
+func wait(retries: uint8 = 3) { ... }
+```
+
+The value is the literal's, and it must be one the type holds: an integer in the range of an integer
+type, an integer that a float type holds exactly, and a float that rounds to neither an infinity
+nor, unless its digits are all zero, to zero, as section 2 asks of a `float64`. Otherwise the
+literal is a syntax error, so `let b: byte = 300`, `let f: float32 = 16777217`, and
+`let g: float32 = 1e39` stop both commands. A float literal for an integer type is left alone and is
+the compile error it is anywhere: `let n: int8 = 1.5`. Anything else keeps the rule above: `1 + 2`
+is an expression, not a literal; a union, `uint8 | null`, or a named type, `Port`, is not a numeric
+type name; and an argument, a field of a record literal, an element, an assignment such as `b = 0`,
+and a `return` have their type on another declaration, so they keep the conversion,
+`wait(uint8(5))`.
 
 ## 5. Expressions
 
@@ -2097,7 +2135,8 @@ func clamp(value: int, low: int, high: int): int {
 ### Calling
 
 Arguments are positional, named, or positional followed by named. A parameter with a default value
-may be omitted.
+may be omitted. A default that is a number literal takes a numeric parameter type, as in
+`retries: uint8 = 3` (section 4, Inference).
 
 ```ant
 func connect(host: string, port: int = 443, tls: bool = true): Connection { ... }
@@ -4738,9 +4777,11 @@ rule: at run time every field of a module record is readable.
 
 Operands evaluate left to right (section 5). Below, "must be" means the operation panics otherwise.
 
-- **Literals.** An integer literal is an `int`, a float literal a `float64`. A string evaluates each
-  `${...}` in order and renders it with `String.from`. A regular expression literal yields the
-  pattern built from it when its module was loaded, the same value at every evaluation.
+- **Literals.** An integer literal is an `int`, a float literal a `float64`, except one that takes
+  the numeric type its declaration writes (section 4, Inference), which is that type's value. A
+  string evaluates each `${...}` in order and renders it with `String.from`. A regular expression
+  literal yields the pattern built from it when its module was loaded, the same value at every
+  evaluation.
 - **Record literal `Head{ ... }`.** The head must evaluate to a record tag, not an alias tag.
   Entries evaluate in order; a spread copies every field of a value that must be a record; a later
   entry replaces an earlier one with the same name. Every name must be one the tag lists. Then each
