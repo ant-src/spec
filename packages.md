@@ -74,9 +74,11 @@ The words above, exactly:
   the same form.
 - **A file,** in `main`, in `bin` and after a name or a pin in an import, is a path from the package
   root: segments joined by `/`, none of them empty, `.` or `..`. It has no `\` and no `:`, which
-  Windows reads as parts of a path. The file in `main` is not internal: none of its directories is
-  named `internal`, in any letter case (`ant-lang.md` section 10, Packages), since `import "name"`
-  reads it from outside the package.
+  Windows reads as parts of a path. No segment ends in a `.` or a space, and none, or its part
+  before the first `.`, ends in `~` and digits: Windows reads those as another spelling of a name,
+  `internal.` and `INTERN~1` as `internal`, which would let an import reach an internal file. The
+  file in `main` is not internal: none of its directories is named `internal`, in any letter case
+  (`ant-lang.md` section 10, Packages), since `import "name"` reads it from outside the package.
 - **`ant.json`** is one JSON object in UTF-8. `main` is a string, and the other three fields are
   objects whose values are strings. A field or a name written twice is an error.
 
