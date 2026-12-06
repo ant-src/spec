@@ -2988,8 +2988,10 @@ compile error outside its module, like any other private field, except in a test
 must be able to name an interface it is asked to satisfy, so an interface of the module that an
 export names needs to be exported too: in an exported function's parameters, result, or bounds, an
 exported interface's functions or bounds, an exported type's fields, alias body, or bounds, and an
-exported `var` or `let`'s type. Any other private type may appear in an export: the importer holds
-such a value but cannot name its type.
+exported `var` or `let`'s type. The same holds in a file of a package for an interface of an
+internal file of the package (Packages, below). An alias looks through to what it names, so an
+exported alias of such an interface is the same error. Any other private type may appear in an
+export: the importer holds such a value but cannot name its type.
 
 Imports are live and read-only. `export var` and `export let` are allowed; an imported name reads
 the exporting module's current value each time, and assigning to an imported name or to a field of a
@@ -3084,6 +3086,15 @@ a path such as `"util.ant"`, whose message offers `"./util.ant"`.
 - **Containment.** A file in a package imports files of the same package by relative path, and its
   declared dependencies by name, and nothing else. A relative path may not leave the package root, a
   path after a name has no `..`, and a package holds no symlinks.
+- **Internal files.** A file of a package is **internal** when a directory on its path from the
+  package root is named `internal`, in any letter case: `internal/scan.ant` and
+  `json/Internal/num.ant` are, and `internals/x.ant` and `internal.ant` are not. Only a file of the
+  same package imports one, by relative path; an import of one through a name or a pin is an error.
+  So a package splits its code across files and keeps every file under `internal/` out of its API.
+  An export of a file that is not internal may not name an interface of an internal file (Modules,
+  above). That rule also holds in the program's own files, read from the directory of the project
+  file, since a package's repository is the project its author checks. A root is not imported, so
+  `ant run` of an internal file runs it.
 - **Identity.** A module in a package is identified by the package's path, the line of its version
   (`packages.md` section 2) and the file's path. Two names for one package are one module and one
   set of types, and two lines of one package are two.
