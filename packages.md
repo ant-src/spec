@@ -83,11 +83,12 @@ The words above, exactly:
 - **`ant.json`** is one JSON object in UTF-8. `main` is a string, and the other three fields are
   objects whose values are strings. A field or a name written twice is an error.
 - **The size** of an `ant.json` is at most 1 MiB, 1,048,576 bytes as the file stores them, a byte
-  order mark and carriage returns included. A larger project file is malformed, with the message
-  `ant.json is malformed: it is larger than 1 MiB`, and a package whose `ant.json` is larger is
-  refused. A reader stops at the limit and does not trust a size it was told first, and a project
-  file that is not a regular file is malformed. Every tool reads the file whole, the language server
-  and shell completion too, and the limit keeps that cheap.
+  order mark and carriage returns included. A larger project file is malformed, and the message says
+  why: `the project file is malformed: it is larger than 1 MiB`. A package whose `ant.json` is
+  larger is refused. A reader stops at the limit and does not trust a size it was told first, and an
+  `ant.json` that is not a regular file, as a FIFO or a link to a device, cannot be read. Every tool
+  reads the file whole, the language server and shell completion too, and the limit keeps that
+  cheap.
 
 And the rules for the file as a whole:
 
@@ -174,9 +175,9 @@ github.com/someone/textdiff 0.2.1 h1:Zk3qM…=
   or dev marker.
 - It lies beside the project file and is committed. The `ant.lock` of a dependency is not read.
 - Its size is at most 1 MiB, as for `ant.json` (section 1), which holds about 10,000 lines. A larger
-  lock, or one that is not a regular file, is malformed:
-  `ant.lock is malformed: it is larger than 1 MiB`. The limit holds for every lock: a project's, a
-  script's, and a package's own when the package is the root.
+  lock is malformed, `the lock is malformed: it is larger than 1 MiB`, and one that is not a regular
+  file cannot be read. The limit holds for every lock: a project's, a script's, and a package's own
+  when the package is the root.
 - A project whose `ant.json` has no dependencies needs no lock, and `ant lock` then removes the
   file.
 
