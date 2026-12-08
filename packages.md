@@ -35,7 +35,8 @@ What an import path means, which `ant.json` a file reads names through, and what
 may import are defined by the language (`ant-lang.md` section 10, Packages). This document covers
 the rest: `ant.json`, versions and how one is selected, `ant.lock`, a script's pins, how a program
 with packages is loaded, the commands that change a project, how a package is fetched, the store
-that keeps it, and its hash.
+that keeps it, its hash, a project's copy of its packages in `ant.vendor`, and how a package's
+command is run.
 
 ## 1. Packages and `ant.json`
 
@@ -45,12 +46,12 @@ repository: `github.com/ant-src/yaml`, or `git.example.org/yaml` on a plain git 
 `1.2.0-rc.1`. A repository holds one package, and a repository without an `ant.json` is not a
 package: it is refused wherever it is fetched. `{}` is a complete `ant.json`.
 
-| Field             | Value                                                                              |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| `main`            | The library file that `import "name"` reads, as a path from the package root       |
-| `bin`             | Command names mapped to script files. Its form is checked, and nothing runs it yet |
-| `dependencies`    | Names mapped to `path@version`                                                     |
-| `devDependencies` | The same, for test files                                                           |
+| Field             | Value                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| `main`            | The library file that `import "name"` reads, as a path from the package root         |
+| `bin`             | Command names mapped to script files, which `ant run path@version` runs (section 11) |
+| `dependencies`    | Names mapped to `path@version`                                                       |
+| `devDependencies` | The same, for test files                                                             |
 
 The words above, exactly:
 
@@ -81,6 +82,12 @@ The words above, exactly:
   (`ant-lang.md` section 10, Packages), since `import "name"` reads it from outside the package.
 - **`ant.json`** is one JSON object in UTF-8. `main` is a string, and the other three fields are
   objects whose values are strings. A field or a name written twice is an error.
+- **The size** of an `ant.json` is at most 1 MiB, 1,048,576 bytes as the file stores them, a byte
+  order mark and carriage returns included. A larger project file is malformed, with the message
+  `ant.json is malformed: it is larger than 1 MiB`, and a package whose `ant.json` is larger is
+  refused. A reader stops at the limit and does not trust a size it was told first, and a project
+  file that is not a regular file is malformed. Every tool reads the file whole, the language server
+  and shell completion too, and the limit keeps that cheap.
 
 And the rules for the file as a whole:
 
@@ -166,6 +173,10 @@ github.com/someone/textdiff 0.2.1 h1:Zk3qM…=
 - It holds no dependency edges, since each package's `ant.json` has them, and no dates, tool version
   or dev marker.
 - It lies beside the project file and is committed. The `ant.lock` of a dependency is not read.
+- Its size is at most 1 MiB, as for `ant.json` (section 1), which holds about 10,000 lines. A larger
+  lock, or one that is not a regular file, is malformed:
+  `ant.lock is malformed: it is larger than 1 MiB`. The limit holds for every lock: a project's, a
+  script's, and a package's own when the package is the root.
 - A project whose `ant.json` has no dependencies needs no lock, and `ant lock` then removes the
   file.
 
@@ -263,13 +274,14 @@ Every command that loads a program takes these steps before it reads a module of
    When none of them imports a package, the steps end here and the program loads whatever state the
    project is in.
 2. **Find the project file** (`ant-lang.md` section 10, Packages). With one, the lock is the
-   `ant.lock` beside it, which has to exist when the project file has dependencies. With none, the
-   pins of the program's files are its requirements, and the lock is the file beside the script,
-   when there is one (section 4).
+   `ant.lock` beside it, which has to exist when the project file has dependencies. When an
+   `ant.vendor` directory lies beside it too, that directory stands in for the store for this
+   program (section 10). With none, the pins of the program's files are its requirements, and the
+   lock is the file beside the script, when there is one (section 4).
 3. **With a lock,** check that it is in date (section 3). Nothing is fetched for that. A package is
    then taken from the store when an import first needs it, under the version and the hash of its
    lock line. One that the store lacks is fetched at that point, and its tree must have that hash
-   (section 9).
+   (section 9). From `ant.vendor` nothing is fetched.
 4. **A script with no lock** selects (section 2), reading from the store and fetching what it lacks.
    Selection reads every version the requirements lead to, imported or not. A pin that it would
    raise is not a failure of this step: it is an error at the import, with the code `import`
@@ -320,12 +332,15 @@ selection. The version gives a directory of the store.
   lock is the package's own `ant.lock`, when the tree holds one. Both sections of that `ant.json`
   are then read, as for any project file. The language server reports nothing for such a file. A
   lock there that is out of date is a load error whose message names no command, since none writes a
-  lock in the store.
-- **A host that gives a program its sources,** as an embedding program and the playground do, has no
-  project file and no store. A relative path works there as everywhere, and a name or a pinned path
-  is `missing-module`, with a message that says packages cannot be loaded there.
+  lock in the store. A file of a project's `ant.vendor` as a root is read otherwise (section 10).
+- **A host that gives a program its sources** as a file system, as an embedding program, the wasm
+  build and the online editor do, takes the steps inside that file system and fetches nothing
+  (section 10). A project there loads its packages from `ant.vendor`. The playground gives one file
+  and has no packages: a name or a pinned path is `missing-module`, with a message that says
+  packages cannot be loaded there.
 - **A module given as text,** as an editor gives a file that is not saved, is placed by its path, as
-  a file there would be. `ant.json` and a lock are always read from the disk.
+  a file there would be. `ant.json`, a lock and `ant.vendor` are read from the disk, or from the
+  host's file system.
 
 ## 6. Commands
 
@@ -335,16 +350,19 @@ selection. The version gives a directory of the store.
 | `ant remove name...`                       | Removes it and writes the lock                                                      |
 | `ant update [name...]`                     | Raises the named dependencies, or all, to the highest release of their line         |
 | `ant lock [file.ant]`                      | Selects again and writes `ant.lock`, or the lock of a script                        |
+| `ant vendor`                               | Copies the trees of the lock into `ant.vendor` (section 10)                         |
 
-- These four are the only commands that write `ant.json` or a lock. The commands that load a program
-  fetch what the program imports when the store lacks it, and change nothing (section 5).
+- The first four are the only commands that write `ant.json` or a lock, and they are meant below by
+  "the four commands". They do not write `ant.vendor`, which only `ant vendor` writes. The commands
+  that load a program fetch what the program imports when the store lacks it, and change nothing
+  (section 5).
 - Each works on the project file of the current directory: the `ant.json` there or the nearest
   above. `ant add` creates `ant.json` in the current directory when there is none. It refuses to in
   the system's directory for temporary files, where the file would not be a project file
   (`ant-lang.md` section 10, Packages). `ant lock` with a file works on that script.
-- In the store they change nothing. A command that is run in a directory of the store, or `ant lock`
-  with a file of it, is an error: a tree there holds what its package was published with (section
-  8).
+- In the store they change nothing, and nor in a tree of a project's `ant.vendor` (section 10). A
+  command that is run in a directory of either, or `ant lock` with a file of either, is an error: a
+  tree there holds what its package was published with (section 8).
 - Each changes all or nothing. `ant.json` and the lock are written only after everything was
   selected and fetched, and when the second of the two cannot be written, the first gets back what
   it held. A file that is a link is changed where the link points, and a file that is there keeps
@@ -399,7 +417,9 @@ would raise (section 4).
 **The hash of a lock line** is found the same way by all four:
 
 1. A version that the lock already names keeps its hash. The store has to hold that tree, or the
-   fetch has to bring it.
+   project's `ant.vendor`, or the fetch has to bring it. A tree that only `ant.vendor` holds is read
+   from there, so a checkout whose `ant.vendor` is whole can change its lock while the server of a
+   package is down.
 2. Otherwise, when the store holds one tree of the version, its hash is written.
 3. When the store holds none, the version is fetched and the hash of what came is written.
 4. When the store holds several, the tag has moved. The version is fetched again, the hash of what
@@ -409,6 +429,10 @@ A version that selection reads and does not select gets no line, so no hash bind
 commands read its `ant.json` from the tree that the rules give. When that is rule 1 and the fetch
 brings another tree, the command reads the `ant.json` that came and goes on, and the tree does not
 enter the store. It is a failure only when the version is selected after all.
+
+When the project has an `ant.vendor` and the lock that a command wrote names a tree that the
+directory lacks, the command says so on standard error, one line for each:
+`ant: ant.vendor lacks github.com/ant-src/yaml 1.4.0: run ant vendor`.
 
 ## 7. Fetching
 
@@ -519,8 +543,8 @@ github.com/ant-src/yaml@1.2.0-5ead7b3c…/
   there first, the rename fails and the new directory is dropped.
 - **Trusted.** A directory that is there is whole and holds what its name says. It is not hashed
   again.
-- **Read in place.** The loader reads a package from the store. A project has no directory of
-  packages, no links and no copies.
+- **Read in place.** The loader reads a package from the store. A project has no links into it, and
+  a copy only when it asks for one with `ant vendor` (section 10).
 - **By hash.** The same version with other content would be another directory, so one cannot stand
   in for the other. The trees of a version that the store holds are the directories whose names
   differ only in the hash.
@@ -529,7 +553,14 @@ github.com/ant-src/yaml@1.2.0-5ead7b3c…/
   on a disk that does not tell case apart.
 - **Read-only files.** An editor that opens a dependency cannot change it for every project.
   Directories stay writable, so the store is deleted with `rm -rf`, and deleting it is always safe.
-- Nothing is removed from the store by itself.
+- **`tmp`.** A fetch that is killed leaves its directory under `tmp`. Before a fetch makes its own,
+  it removes the entries of `tmp` whose time of last change is more than a day ago. A failure to
+  remove one is ignored and never fails the fetch, and an entry that another process removed first
+  is no failure. The files there may be read-only, so a directory is made writable before what it
+  holds is removed. Only a fetch does this: a command that never fetches leaves `tmp` as it is. A
+  fetch that waits more than a day, as on a prompt of `ssh`, may lose its directory to another fetch
+  and then fail; running it again is the repair.
+- Nothing else is removed from the store by itself.
 
 ## 9. Integrity
 
@@ -581,3 +612,182 @@ selection also reads the `ant.json` of versions that a higher one replaces (sect
 of such a version moves, `ant lock` on a machine whose store lacks it may select otherwise: a
 package raised or lowered within its line, a line added or dropped. Each shows in the diff of the
 lock, and a run with a lock in date is not touched, since it reads only what the lock names.
+
+## 10. `ant.vendor`
+
+```sh
+ant vendor
+```
+
+```
+ant.json
+ant.lock
+ant.vendor/
+  .gitattributes
+  github.com/ant-src/yaml@1.2.0-5ead7b3c…/
+    ant.json
+    yaml.ant
+```
+
+`ant vendor` copies the tree of every line of the lock into `ant.vendor`, beside the project file.
+The directory is committed with the project, or built into an image or a binary. A project that has
+it loads its packages from there, with no store, no `git` and no server.
+
+**The command.**
+
+- **The layout is the store's** (section 8): one directory for each lock line, named by the path,
+  `@`, the version, `-` and the hash as 64 hexadecimal digits, with the segments of the path as
+  directories above it and an upper-case letter written as `!` and the lower-case one.
+- **What it needs.** The project file of the current directory, found as the four commands find it
+  (section 6), and a lock in date. A lock that is missing or out of date is an error with status 1
+  whose message names `ant lock`. A project whose `ant.json` has no dependencies has no lock
+  (section 3) and needs none here: it has no tree, so the command removes every tree and
+  `ant.vendor/.gitattributes`, which leaves no `ant.vendor` unless other files are in it. A script
+  with pins has no `ant.vendor`.
+- **Where it runs.** As the four commands, it changes nothing in the store or in a tree of an
+  `ant.vendor`, and says so with status 1.
+- **Which trees.** Every line of the lock, those that only test files reach too, since the lock does
+  not tell them apart.
+- **Where a tree comes from.** A directory that is there is kept when it is whole: it holds only
+  regular files and directories, its files have the hash of its name (section 9), and it holds no
+  other file, such as a `.DS_Store`. Otherwise it is removed, and the tree is taken from the
+  machine's store, fetched into it first under the hash of the line when the store lacks it. So on a
+  checkout whose `ant.vendor` is whole, the command reads no store and no server.
+- **Entry.** A tree is written under `ant.vendor/tmp` and renamed into place, as a tree enters the
+  store. Its files are not made read-only: git does not keep that, and a later run has to remove
+  them. `ant.vendor/tmp` is removed whole when the command starts and when it ends, so what a killed
+  run left is gone after the next. Two runs at once in one project are not supported.
+- **What it removes.** A directory at a tree's place that has the form of a tree's name and that no
+  lock line names, and a directory that is then left empty. The search does not go below a tree's
+  directory, so a tree that holds an `ant.vendor` of its own keeps it. It removes no other file.
+- **`ant.vendor/.gitattributes`** is written at every run with the one line
+  `* -text -filter -ident -working-tree-encoding`, and a file that was there is replaced. Without it
+  git may rewrite line endings or run a filter that the project's own `.gitattributes` names, and
+  the text of a string that spans lines would differ between machines.
+- **Warnings,** one line on standard error for each tree that holds a file that git or Go would
+  read: a `.gitattributes`, which wins over the one above in git, so a checkout may change the
+  tree's line endings; a `.gitignore`, which keeps files of the tree out of the project's commit;
+  and a `go.mod`, which makes the tree a Go module of its own that `go:embed` does not enter. The
+  tree is not changed, since its hash covers the file.
+- **Output.** `+ path version` for a tree that was written and `- path version` for one that was
+  removed, in the order of the lock. A run that changes nothing prints nothing, and replacing
+  `.gitattributes` with the same bytes is no change. So the check that `ant.vendor` holds what the
+  lock names, and that nobody edited it, is to run `ant vendor` and see that it prints nothing.
+- Status is 0 on success, 2 for wrong usage, as an argument is, and 1 for any other failure.
+
+**Loading.** When an `ant.vendor` directory lies beside the project file (section 5, step 2), it
+stands in for the store for that program:
+
+- A package is taken from `ant.vendor` under the version and the hash of its lock line. The
+  machine's store is not read and nothing is fetched. `ANT_STORE` does not count. `ant.vendor` may
+  be a link, as the store's directory may.
+- A tree that `ant.vendor` lacks is a fault about the lock, with the code `missing-module` and a
+  message that names `ant vendor`. So is any failure to read a tree that is there: a missing or
+  malformed `ant.json`, a file that an import names and the tree lacks, or a path that leaves the
+  tree through a link.
+- A tree that is there is trusted and not hashed again, as a tree of the store is.
+- A module of it is a module of its package as one from the store is: the same identity, the same
+  name in a trace, the same containment, the same rule for test files, and no warnings. A loaded
+  package is the same package when its path, version and hash are, wherever its directory is, so the
+  REPL keeps it after `ant vendor` moves it.
+- **A file of `ant.vendor` as a root,** as when an editor or the REPL opens it. A file is in
+  `ant.vendor` when its path is `<dir>/ant.vendor/<path>@<version>-<hash>/…` and `<dir>` holds a
+  project file. That is decided from the path, before the project file is looked for, so the tree's
+  own `ant.json` is not taken for one. The file is then read as it is when the project's program
+  imports it: names through its package's `ant.json`, `dependencies` only, and versions through the
+  project's lock. The language server reports nothing for such a file.
+- **A package's own `ant.vendor`** is read when the package is the root, as its lock is (section
+  11). So `ant run path@version` of a package that was published with one fetches one tree, and one
+  hash covers everything it runs. A file belongs to the innermost tree that holds it. The
+  `ant.vendor` of a dependency is not read, as its lock is not.
+- **Commands that walk a directory,** as `ant check .`, `ant test .` and `ant fmt .`, and the
+  language server's view of a workspace, skip an `ant.vendor` that lies beside a project file. Named
+  itself, it is walked.
+
+**A host with a file system.** A Go program that embeds Ant gives a program its sources with
+`ant.WithFS`, an `fs.FS`. The steps of loading (section 5) then run inside that file system:
+
+- The project file is the `ant.json` in the directory of the root module or the nearest above. The
+  search starts at the directory of the root's path as the `fs.FS` names it, and stops after `.`,
+  the root of the file system. The rule for a temporary directory does not apply. The lock and
+  `ant.vendor` lie beside the project file, and all three are read from the `fs.FS`, under the
+  limits of 1 MiB.
+- With `ant.vendor`, the program loads as from the disk, and its own files follow the rules of a
+  project, as the one for internal files (`ant-lang.md` section 10, Packages). With a project file
+  and no `ant.vendor`, an import of a package is `missing-module` with a message that names
+  `ant vendor`. With no project file, it is `missing-module` with a message that says packages
+  cannot be loaded there.
+- Nothing is fetched, and `ant.WithStore` does nothing beside `ant.WithFS`. A program that gives
+  only `ant.WithFS` links nothing that fetches. A script with pins cannot be loaded this way.
+- An `fs.FS` shows no links, so a path that leaves a tree through a link of `os.DirFS` is not
+  noticed.
+- A Go program embeds the directory with `//go:embed all:app`. Without `all:` Go leaves out a file
+  whose name begins with `.` or `_`, and a package may hold one. Every name in a tree passes Go's
+  rule for a file of a module (section 7), which admits none of the characters `go:embed` refuses.
+- The wasm build passes `ant.json`, `ant.lock` and the files of `ant.vendor` of a folder to the
+  loader, to the language server and to the debugger. The online editor gives them from the folder.
+  It cannot write `ant.vendor`, since it has no `git`.
+
+What it costs:
+
+- Every file of every package of the lock is in the project's repository, tests and docs too, under
+  directory names with 64 hexadecimal digits. A raised version shows as a tree removed and a tree
+  added.
+- A change takes two steps, `ant add` and then `ant vendor`. Until the second, a program that
+  imports the new package does not load.
+- A tree that is edited is not noticed by a load. `ant vendor` notices it, and writes the tree
+  again.
+
+## 11. Running a package
+
+```json
+{ "main": "serve.ant", "bin": { "serve": "cli.ant" } }
+```
+
+```sh
+ant run github.com/ant-src/serve@1.2.0 --port 8080    # its one command
+ant run github.com/ant-src/serve@1.2.0/cli.ant        # any script of it, by path
+ant run github.com/ant-src/serve@latest               # the highest release
+```
+
+`ant run path@version` runs a script of a package with no project around it. `main` is a library and
+`bin` names scripts, since a script cannot be imported and one file cannot be both.
+
+- **The argument.** An argument of `ant run` whose text before its first `@` is a package path
+  (section 1) names a package: the path, `@`, a version or the word `latest`, and either nothing or
+  `/` and a file of the package. A version that is not in the form, as `v1.2.0` or `1.2`, is status
+  2 with a message that states the form. Anything else is a file. A file on the disk whose path has
+  the form of a package is run as `./github.com/…`. An argument that is a package path with no `@`,
+  where the disk has no such file, is status 2, and the message offers `@latest`.
+- **`latest`** is read only here, with a file or without. It lists the tags and takes the highest
+  release, or the highest prerelease when there is no release, as `ant add` with no version does. So
+  it asks the server on every run, and a version that is written does not.
+- **Which file.** With a file, that file of the package. With none, the package's one `bin` entry. A
+  package with no `bin` has no command: the error says so, and names `main` as a library when there
+  is one. With several entries the error lists each name with its file, and one is run by its file.
+- **Which tree.** By rules 2 to 4 for the hash of a lock line (section 6). When the store holds one
+  tree of the version, it is run. When it holds none, the version is fetched. When it holds several,
+  the tag has moved: the version is fetched again, what the server serves now is run, and a warning
+  names the hashes. Nothing outside the package records its hash, so the first fetch is trusted as
+  that of a script with no lock is (section 9).
+- **The program.** The file is the root, and it is a file of the store as a root (section 5): it
+  reads names through the package's `ant.json`, both sections. Its lock is the package's own
+  `ant.lock`, when the tree holds one, and its store is the package's own `ant.vendor`, when the
+  tree holds one (section 10). Both are inside the package, so its hash covers them. With no lock it
+  selects, as a script with no lock does, and a version of a dependency with several trees in the
+  store is treated as the package's own is under Which tree: fetched again, with a warning.
+- **`Os.program()`** is the argument as it was given: `github.com/ant-src/serve@1.2.0`, or
+  `github.com/ant-src/serve@1.2.0/cli.ant`.
+- **The current directory** is the user's, as for any script. Its project file, its lock and its
+  `ant.vendor` are not read.
+- **Arguments** after the package go to the program, as after a file.
+- **Failures** before the program runs are status 2, as for a file that cannot be loaded: a package
+  that cannot be fetched or is refused, a version that has no tag, a file that the package does not
+  hold, a package with no command or with several.
+- Only `ant run` takes a package. `ant check`, `ant test` and the `#!` line take files. An argument
+  in the form of a package after `ant` with no command, as
+  `ant github.com/ant-src/serve@1.2.0/cli.ant`, is status 2 with a message that names `ant run`.
+
+What it costs: `latest` asks the server on every run and runs a release that nobody read. And a
+package that is run has more trust than a dependency: its own lock and its own `ant.vendor` are
+read, where those of a dependency are not.

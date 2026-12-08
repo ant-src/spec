@@ -3075,8 +3075,10 @@ a path such as `"util.ant"`, whose message offers `"./util.ant"`.
 
 - **The project file.** A program's project file is the `ant.json` in the directory of its root
   module or the nearest directory above, up to the root of the file system. The search starts from
-  the root module's real path, so a symlink to a script finds the project of the script. Every file
-  of the program outside the store of packages reads names through it. A file of a package reads
+  the root module's real path, so a symlink to a script finds the project of the script. A host that
+  gives the sources as a file system has the search start at the root's path there and stop at the
+  root of that file system (`packages.md` section 10). Every file of the program outside the store
+  of packages and outside a project's `ant.vendor` reads names through it. A file of a package reads
   names through the `ant.json` at the root of its own package, `dependencies` only. So `yaml` may
   mean different packages in two packages.
 - **The temporary directory.** An `ant.json` directly in the system's directory for temporary files
@@ -3140,10 +3142,12 @@ script body, so `return` and `try` in its top-level initializers, outside a lamb
 errors. Command-line arguments come from `Os.args()`.
 
 `ant file.ant`, with any arguments after it, is `ant run file.ant`, and so is `ant file` for any
-existing file whose name is not a command's, so a script installed without its suffix still runs. So
-a script whose first line is `#!/usr/bin/env ant` (section 2) and that may be executed runs as
-`./file.ant`, and its arguments reach `Os.args()` as they would through `ant run`. A library may
-have the line too, and runs as any library given to `ant run` does.
+existing file whose name is not a command's, so a script installed without its suffix still runs. An
+argument in the form of a package, `path@version` with or without a file, is run only by `ant run`
+(`packages.md` section 11); after `ant` alone it is an error that names `ant run`. So a script whose
+first line is `#!/usr/bin/env ant` (section 2) and that may be executed runs as `./file.ant`, and
+its arguments reach `Os.args()` as they would through `ant run`. A library may have the line too,
+and runs as any library given to `ant run` does.
 
 `ant version` prints the version of the `ant` command, as in `ant v0.1.0`: the release it was built
 from, or for a build from another commit a version after the last release that names the commit, as

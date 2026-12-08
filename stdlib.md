@@ -1054,10 +1054,11 @@ variables in the host's order, which is no order to rely on.
 
 `Os.program()` is the path of the program's root module as the command was given it, as a shell's
 `$0` is, so a usage line names the script as it was run: `./tool.ant` when a `#!` line runs it from
-the working directory, `tool.ant` after `ant run tool.ant`. A host that embeds Ant gives the path it
-loaded. `Os.platform()` and `Os.arch()` are Go's names for the host's operating system and
-architecture, `GOOS` and `GOARCH`, so they are lower case and macOS is `"darwin"`. A script that
-differs by platform tests them rather than running `uname`:
+the working directory, `tool.ant` after `ant run tool.ant`, and `github.com/ant-src/serve@1.2.0`
+after `ant run github.com/ant-src/serve@1.2.0` (`packages.md` section 11). A host that embeds Ant
+gives the path it loaded. `Os.platform()` and `Os.arch()` are Go's names for the host's operating
+system and architecture, `GOOS` and `GOARCH`, so they are lower case and macOS is `"darwin"`. A
+script that differs by platform tests them rather than running `uname`:
 
 ```ant
 if len(Os.args()) == 0 {
