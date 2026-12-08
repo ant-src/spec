@@ -758,8 +758,8 @@ ant run github.com/ant-src/serve@latest               # the highest release
   (section 1) names a package: the path, `@`, a version or the word `latest`, and either nothing or
   `/` and a file of the package. A version that is not in the form, as `v1.2.0` or `1.2`, is status
   2 with a message that states the form. Anything else is a file. A file on the disk whose path has
-  the form of a package is run as `./github.com/…`. An argument that is a package path with no `@`,
-  where the disk has no such file, is status 2, and the message offers `@latest`.
+  the form of a package is run by writing it as `./github.com/…`. An argument that is a package path
+  with no `@`, where the disk has no such file, is status 2, and the message offers `@latest`.
 - **`latest`** is read only here, with a file or without. It lists the tags and takes the highest
   release, or the highest prerelease when there is no release, as `ant add` with no version does. So
   it asks the server on every run, and a version that is written does not.
