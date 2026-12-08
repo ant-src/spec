@@ -665,11 +665,11 @@ it loads its packages from there, with no store, no `git` and no server.
   `* -text -filter -ident -working-tree-encoding`, and a file that was there is replaced. Without it
   git may rewrite line endings or run a filter that the project's own `.gitattributes` names, and
   the text of a string that spans lines would differ between machines.
-- **Warnings,** one line on standard error for each tree that holds a file that git or Go would
-  read: a `.gitattributes`, which wins over the one above in git, so a checkout may change the
+- **Warnings,** one line on standard error for each tree it writes that holds a file that git or Go
+  would read: a `.gitattributes`, which wins over the one above in git, so a checkout may change the
   tree's line endings; a `.gitignore`, which keeps files of the tree out of the project's commit;
   and a `go.mod`, which makes the tree a Go module of its own that `go:embed` does not enter. The
-  tree is not changed, since its hash covers the file.
+  tree is not changed, since its hash covers the file. A tree that is kept is not looked at again.
 - **Output.** `+ path version` for a tree that was written and `- path version` for one that was
   removed, in the order of the lock. A run that changes nothing prints nothing, and replacing
   `.gitattributes` with the same bytes is no change. So the check that `ant.vendor` holds what the
