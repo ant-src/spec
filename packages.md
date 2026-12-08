@@ -683,10 +683,12 @@ stands in for the store for that program:
   machine's store is not read and nothing is fetched. `ANT_STORE` does not count. `ant.vendor` may
   be a link, as the store's directory may.
 - A tree that `ant.vendor` lacks is a fault about the lock, with the code `missing-module` and a
-  message that names `ant vendor`. So is any failure to read a tree that is there: a missing or
-  malformed `ant.json`, a file that an import names and the tree lacks, or a path that leaves the
-  tree through a link.
-- A tree that is there is trusted and not hashed again, as a tree of the store is.
+  message that names `ant vendor`. A tree that is there and cannot be read names it too: a missing
+  or malformed `ant.json` is a fault about the lock, and a file that an import names and the tree
+  lacks is an error at the import, as from the store.
+- A tree that is there is trusted and not hashed again, as a tree of the store is. A file that was
+  edited, added or turned into a link is not noticed at a load; `ant vendor` notices it, and writes
+  the tree again.
 - A module of it is a module of its package as one from the store is: the same identity, the same
   name in a trace, the same containment, the same rule for test files, and no warnings. A loaded
   package is the same package when its path, version and hash are, wherever its directory is, so the
@@ -720,8 +722,6 @@ stands in for the store for that program:
   cannot be loaded there.
 - Nothing is fetched, and `ant.WithStore` does nothing beside `ant.WithFS`. A program that gives
   only `ant.WithFS` links nothing that fetches. A script with pins cannot be loaded this way.
-- An `fs.FS` shows no links, so a path that leaves a tree through a link of `os.DirFS` is not
-  noticed.
 - A Go program embeds the directory with `//go:embed all:app`. Without `all:` Go leaves out a file
   whose name begins with `.` or `_`, and a package may hold one. Every name in a tree passes Go's
   rule for a file of a module (section 7), which admits none of the characters `go:embed` refuses.
