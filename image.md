@@ -137,7 +137,9 @@ leaves open is Go's.
   `Bilinear` its `BiLinear`, and `CatmullRom` its `CatmullRom`.
 - **Resizing and drawing blend in premultiplied alpha,** as Go does, so the color of a transparent
   pixel does not bleed into its neighbors. A result is rounded back to 8 bits a channel, so a pixel
-  that is not opaque may differ by one from the exact value.
+  that is not opaque may differ by one from the exact value, also a pixel of `dst` under a
+  transparent pixel of `src`. A pixel that comes out with alpha 0 has no color: its four bytes
+  are 0.
 - **`set` stores, `draw` blends.** `set` writes the four channels as they are given. `draw` puts
   `src` over `dst` by `src`'s alpha, and where `src` is opaque it replaces. An image drawn onto
   itself, or onto an image that shares its `pixels`, is drawn as it was before the call.

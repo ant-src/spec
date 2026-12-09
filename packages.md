@@ -867,8 +867,8 @@ What a built-in package is to a program:
 - **Loading.** A line of a built-in package is never fetched, and is not looked for in the store or
   in `ant.vendor`. An import that reaches it binds the module from the host that runs the program.
   When the host has no such package at that version, the import is an error with the code
-  `missing-module`, whose message names the host and the versions of the package that it has:
-  `cannot import "ant/image": this ant has no built-in package ant/image@1; it has ant/image@0`.
+  `missing-module`, whose message names the versions of the package that the host has:
+  `cannot import "ant/image": the host that runs the program has no built-in package ant/image@1; it has ant/image@0`.
   Only the imports that reach the package report it, so a lock with such a line does not stop a
   program that never imports it.
 - **Identity.** The module is identified by the package's path and version. Two names for it are one
