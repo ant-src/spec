@@ -70,7 +70,7 @@ The words above, exactly:
 - **A version** is three numbers and an optional prerelease, `1.2.0` or `1.2.0-rc.1`, written and
   ordered as Semantic Versioning 2.0.0 says, with no `v` and no build part: `1.2.0-rc.1` is below
   `1.2.0`, and `1.10.0` is above `1.9.3`. Its tag is `v` and the version. Any other tag is not a
-  version, `v1.2` and `v1.2.0+build` among them. A version of one number, as in `ant/image@0`, is
+  version, `v1.2` and `v1.2.0+build` among them. A version of one number, as in `ant/image@1`, is
   that of a built-in package (section 12).
 - **A name** starts with a letter and holds letters, digits, `_` and `-`, in ASCII. It has no `.`,
   `/` or `@`, so the first segment of a repository path is never a name. A command name in `bin` has
@@ -793,7 +793,7 @@ ant run github.com/ant-src/serve@latest               # the highest release
 - Only `ant run` takes a package. `ant check`, `ant test` and the `#!` line take files. An argument
   in the form of a package after `ant` with no command, as
   `ant github.com/ant-src/serve@1.2.0/cli.ant`, is status 2 with a message that names `ant run`.
-- A built-in package has no command: `ant run ant/image@0` is status 2 with a message that says so
+- A built-in package has no command: `ant run ant/image@1` is status 2 with a message that says so
   (section 12).
 
 What it costs: `latest` asks the server on every run and runs a release that nobody read. And a
@@ -807,7 +807,7 @@ ant add ant/image
 ```
 
 ```json
-{ "dependencies": { "ant/image": "ant/image@0" } }
+{ "dependencies": { "ant/image": "ant/image@1" } }
 ```
 
 ```ant
@@ -827,7 +827,7 @@ The words, exactly:
   repository. Every other path whose first segment has no `.` is reserved, and is refused wherever a
   path is read.
 - **A version** of a built-in package is one number, in digits, with no sign and no zero before
-  another digit: `ant/image@0`, `ant/image@12`. A requirement is for a built-in package when its
+  another digit: `ant/image@1`, `ant/image@12`. A requirement is for a built-in package when its
   version is one number, and for a repository when it is three (section 1). A path under `ant/`
   takes only one number: `ant/image@1.0.0` is an error.
 - **The line** of such a version is the version. So two versions of a built-in package are two
@@ -836,7 +836,7 @@ The words, exactly:
   package of that path: `"ant/image": "ant/sqlite@1"` and `"ant/image": "example.com/image@1.0.0"`
   are errors. `ant` alone names no dependency, so `import "ant/image"` never reads as the file
   `image` of a dependency named `ant`. A built-in package may take a plain name too, as
-  `"image0": "ant/image@0"`, so that two versions can stand side by side.
+  `"image1": "ant/image@1"`, so that two versions can stand side by side.
 
 What a built-in package is to a program:
 
@@ -856,47 +856,48 @@ What a built-in package is to a program:
   The line has the word `builtin` in place of the hash:
 
   ```
-  ant/image 0 builtin
+  ant/image 1 builtin
   github.com/someone/thumbs 0.2.0 h1:Zk3qM…=
   ```
 
   A line has `builtin` when its version is one number and a hash when it is three, and a line with
   the one and not the other makes the lock malformed. The digest counts the requirement as any
-  other, by the line `ant/image@0`, and a lock is in date by the same two rules (section 3).
+  other, by the line `ant/image@1`, and a lock is in date by the same two rules (section 3).
 
 - **Loading.** A line of a built-in package is never fetched, and is not looked for in the store or
   in `ant.vendor`. An import that reaches it binds the module from the host that runs the program.
   When the host has no such package at that version, the import is an error with the code
   `missing-module`, whose message names the versions of the package that the host has:
-  `cannot import "ant/image": the host that runs the program has no built-in package ant/image@1; it has ant/image@0`.
+  `cannot import "ant/image": the host that runs the program has no built-in package ant/image@2; it has ant/image@1`.
   Only the imports that reach the package report it, so a lock with such a line does not stop a
   program that never imports it.
 - **Identity.** The module is identified by the package's path and version. Two names for it are one
   module and one set of types, and two versions are two.
 - **Scripts.** A program with no project file pins it as any package:
-  `import "ant/image@0" { Image }`. Nothing is fetched, and the version says which API the script
+  `import "ant/image@1" { Image }`. Nothing is fetched, and the version says which API the script
   was written for. A bare `import "ant/image"` in such a program is an error whose message offers
   the pin with the highest version the host has. In a program with a project file the pin is an
   error, as for any package (section 4).
 - **What a version holds** grows with releases of Ant, as the prelude does. A function added to
-  `ant/image@0` changes no number, and nothing records which release of Ant a program needs. A
+  `ant/image@1` changes no number, and nothing records which release of Ant a program needs. A
   program that uses a function added later fails on an older `ant` as any use of an unknown member
   does: in `ant check`, and under `ant run` when the line runs.
-- **Compatibility.** From version 1 on, a version never breaks: a release of Ant only adds to it. A
-  changed API is the next version, and the binary carries both, so a project moves when it chooses
-  and can hold both until then, each under its own name. A version from 1 on leaves the binary only
-  with a major release of Ant. Version 0 makes no promise: its API may change with any release of
-  Ant.
+- **Compatibility.** A built-in package of `ant` starts at version 1. From version 1 on, a version
+  never breaks: a release of Ant only adds to it. A changed API is the next version, and the binary
+  carries both, so a project moves when it chooses and can hold both until then, each under its own
+  name. A version from 1 on leaves the binary only with a major release of Ant. Version 0, which a
+  host may give a package of its own, makes no promise: its API may change with any release of the
+  host.
 
 The commands:
 
 - **`ant add ant/image`** names the entry by the path, `ant/image`, where a repository's entry is
   named by its last segment, and writes the highest version that this `ant` has. With a version, as
-  `ant add ant/image@0`, this `ant` has to have that one. A name before the path gives a plain name,
-  as `ant add image0:ant/image@0`. A package that this `ant` does not have is a failure with status
+  `ant add ant/image@1`, this `ant` has to have that one. A name before the path gives a plain name,
+  as `ant add image1:ant/image@1`. A package that this `ant` does not have is a failure with status
   1 whose message names the versions it has, when it has any.
 - An entry that has the path already keeps its version when none is written, as an entry of a
-  repository keeps its line. `ant add ant/image@1` moves it.
+  repository keeps its line. `ant add ant/image@2` moves it.
 - **`ant remove`** takes the name, `ant remove ant/image`.
 - **`ant update`** changes nothing for a built-in package, named or not, and asks no server about
   it: its version is its line.
@@ -906,8 +907,8 @@ The commands:
 - **`ant vendor`** copies nothing for the line, and does not count it as a tree: a project whose
   lock has no other line has no tree, as one with no dependencies (section 10). A command that
   writes a lock prints no `ant.vendor lacks` line for it (section 6).
-- **`ant run ant/image@0`** is status 2:
-  `ant/image@0 is a built-in package, which has no command: a program imports it`. So is
+- **`ant run ant/image@1`** is status 2:
+  `ant/image@1 is a built-in package, which has no command: a program imports it`. So is
   `ant run ant/image` where the disk has no such file, and either argument after `ant` with no
   command.
 - **`ant doc ant/image`** prints the package's doc and its declarations, and with a name after it

@@ -19,13 +19,13 @@ let small = photo.resize(320, photo.height * 320 / photo.width)
 try File.writeBytes("thumb.png", try small.toPng())
 ```
 
-A script with no project file pins the version in the import: `import "ant/image@0" { Image }`.
+A script with no project file pins the version in the import: `import "ant/image@1" { Image }`.
 
 ## 1. The package
 
-The path is `ant/image` and the version is `0`, which makes no promise: the declarations below may
-change with a release of Ant, and `ant/image@1` will then keep them (`packages.md` section 12). The
-wasm build does not have the package.
+The path is `ant/image` and the version is `1`: a release of Ant only adds to the declarations
+below, and a change that breaks a program is the next version, `ant/image@2` (`packages.md` section
+12). The wasm build does not have the package.
 
 Every name the package declares is one an Ant module could export. The types are unqualified, and
 every function is declared on `Image`, so an import of `{ Image }` brings all eleven, as an import

@@ -3064,7 +3064,7 @@ the first `/`:
 | A name             | `yaml`                                               | The `main` file of the dependency named `yaml`                                |
 | A name             | `yaml/dir/file.ant`                                  | That file of the dependency                                                   |
 | A host, with a `.` | `github.com/ant-src/yaml@1.2.0`, or with `/file.ant` | A pinned package, in a program with no project file (`packages.md` section 4) |
-| `ant`              | `ant/image`, or pinned as `ant/image@0`              | A built-in package (`packages.md` section 12)                                 |
+| `ant`              | `ant/image`, or pinned as `ant/image@1`              | A built-in package (`packages.md` section 12)                                 |
 
 A name starts with a letter and holds letters, digits, `_` and `-`. In the pinned form the package
 path runs to the `@`, and the version from there to the next `/` or to the end. A file may follow.
