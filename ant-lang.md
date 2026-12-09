@@ -3055,7 +3055,7 @@ import "yaml/schema.ant" Schema   // another file of it
 import "./config.ant" { Config }  // a file of the program
 ```
 
-The path of an `import` takes one of four forms, told apart by its first segment, the text before
+The path of an `import` takes one of five forms, told apart by its first segment, the text before
 the first `/`:
 
 | First segment      | Path                                                 | Names                                                                         |
@@ -3064,11 +3064,18 @@ the first `/`:
 | A name             | `yaml`                                               | The `main` file of the dependency named `yaml`                                |
 | A name             | `yaml/dir/file.ant`                                  | That file of the dependency                                                   |
 | A host, with a `.` | `github.com/ant-src/yaml@1.2.0`, or with `/file.ant` | A pinned package, in a program with no project file (`packages.md` section 4) |
+| `ant`              | `ant/image`, or pinned as `ant/image@0`              | A built-in package (`packages.md` section 12)                                 |
 
 A name starts with a letter and holds letters, digits, `_` and `-`. In the pinned form the package
 path runs to the `@`, and the version from there to the next `/` or to the end. A file may follow.
 Without one the `main` file is meant. `packages.md` section 1 gives the exact form of a name, a
 package path, a version and a file.
+
+`ant` is not the name of a dependency. After it come `/` and one word, a lower-case letter and then
+lower-case letters and digits, and the two together are the name of a dependency that is a built-in
+package of that path. `@` and a version of one number pin it, in a program with no project file. No
+file follows either: a built-in package is one module. A pinned path with a host and a version of
+one number names a built-in package of the host that runs the program, and takes no file either.
 
 Anything else is an error: an absolute path, a path that is not relative and has a `\` or a `:`, and
 a path such as `"util.ant"`, whose message offers `"./util.ant"`.
@@ -3100,6 +3107,10 @@ a path such as `"util.ant"`, whose message offers `"./util.ant"`.
 - **Identity.** A module in a package is identified by the package's path, the line of its version
   (`packages.md` section 2) and the file's path. Two names for one package are one module and one
   set of types, and two lines of one package are two.
+- **Built-in packages.** A package that is compiled into the host is one module, bound from the host
+  and read from no file. Its declarations are those of its declaration file (Declaration files,
+  below), every one an export. It is imported as any module is, under a namespace or by
+  destructuring, and a file of it cannot be named.
 - **Errors.** An import of a package that cannot be resolved is a load error, as a missing module is
   (Scripts, below). `check.md` section 3 lists the cases under the codes `missing-module` and
   `import`. What is wrong with a project as a whole, such as a lock that is missing or out of date,
@@ -3163,11 +3174,12 @@ field and a newline have been written to standard error, an `Error` as its `mess
 other error through `String.from`, or when the main goroutine panics; and `2` when the program could
 not be loaded because of a syntax error, an import cycle, a missing module, an import of a script,
 an import of a package that the project file does not declare, a lock that is missing or out of date
-(`packages.md` section 5), or a read of a name that only a declaration file declares (Declaration
-files, below). `try` and `Result.unwrap` both end a script on an `Err`: `try` as an expected
-failure, reported as the error alone, and `unwrap` as a bug, reported as a panic with its stack
-trace. `Os.exit` ends the process with the status it is given and skips deferred blocks. A library
-given to `ant run` is initialized, and the program exits with `0`.
+(`packages.md` section 5), a built-in package that the host does not have (`packages.md` section
+12), or a read of a name that only a declaration file declares (Declaration files, below). `try` and
+`Result.unwrap` both end a script on an `Err`: `try` as an expected failure, reported as the error
+alone, and `unwrap` as a bug, reported as a panic with its stack trace. `Os.exit` ends the process
+with the status it is given and skips deferred blocks. A library given to `ant run` is initialized,
+and the program exits with `0`.
 
 The REPL that a bare `ant` starts runs each input as a script body of its own, whose declarations
 stay for the inputs after it: `return` ends the input, `try` returns an `Err` from it, `?? return`
@@ -3351,6 +3363,23 @@ let Math.PI: float64
   `x.f()` would read the field where the author meant the function.
 - There is no `import`, no `export`, no `interface`, and no statement: every declaration is visible,
   and the file sees only the prelude and its own declarations.
+
+**The declaration file of a built-in package** (`packages.md` section 12) is the source of the
+package's one module, and is read as a module, not as a part of the prelude:
+
+- An unqualified `type` or `func` is an export of the module and not a name of the prelude. Every
+  declaration is exported, and none takes a prelude name.
+- A `func` is declared on a type of the file, as `func Image.resize`, or on none, as in any module
+  (section 6, Functions on types). No other owner can be named, a `type` is not qualified, and the
+  file declares no constant and no opaque type. So everything it declares is something a module
+  written in Ant could export, and an importer cannot tell which it is.
+- A `func` has no body, since the host implements it, and states its return type, as every exported
+  function does.
+- A default of a field or of a parameter is an expression as in a module, which names the prelude
+  and the types of the file: `fill: Color = Color{ r: 0, g: 0, b: 0, a: 0 }`. It is evaluated at
+  each use that needs it, as a module's is (section 4, Field defaults, and section 6).
+- A call that panics inside such a function panics at the call, as a call into the standard library
+  does: the function has no frame of its own in the trace.
 
 A declaration file cannot be imported, and `ant run` refuses one. `ant check` checks its signatures:
 every type they mention must resolve, every default must fit its type, a name may be declared once,

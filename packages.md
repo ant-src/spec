@@ -35,8 +35,8 @@ What an import path means, which `ant.json` a file reads names through, and what
 may import are defined by the language (`ant-lang.md` section 10, Packages). This document covers
 the rest: `ant.json`, versions and how one is selected, `ant.lock`, a script's pins, how a program
 with packages is loaded, the commands that change a project, how a package is fetched, the store
-that keeps it, its hash, a project's copy of its packages in `ant.vendor`, and how a package's
-command is run.
+that keeps it, its hash, a project's copy of its packages in `ant.vendor`, how a package's command
+is run, and the packages that are built into `ant`.
 
 ## 1. Packages and `ant.json`
 
@@ -64,15 +64,18 @@ The words above, exactly:
   an address and as a directory. A port or a user name is not written in a path; git's own settings
   give them (section 7). The last segment does not end in `.git`, in any letter case. That ending
   belongs to the address, and with it one repository would have two paths (section 7). The error
-  offers the path without it. A path whose first segment has no `.`, such as `yaml`, is not a
-  package path.
+  offers the path without it. A path whose first segment has no `.`, such as `yaml`, is not the path
+  of a repository: `ant/` and one word is the path of a built-in package (section 12), and every
+  other such path is reserved.
 - **A version** is three numbers and an optional prerelease, `1.2.0` or `1.2.0-rc.1`, written and
   ordered as Semantic Versioning 2.0.0 says, with no `v` and no build part: `1.2.0-rc.1` is below
   `1.2.0`, and `1.10.0` is above `1.9.3`. Its tag is `v` and the version. Any other tag is not a
-  version, `v1.2` and `v1.2.0+build` among them.
+  version, `v1.2` and `v1.2.0+build` among them. A version of one number, as in `ant/image@0`, is
+  that of a built-in package (section 12).
 - **A name** starts with a letter and holds letters, digits, `_` and `-`, in ASCII. It has no `.`,
   `/` or `@`, so the first segment of a repository path is never a name. A command name in `bin` has
-  the same form.
+  the same form. `ant` is not the name of a dependency, and a dependency may also be named `ant/`
+  and one word, which is the name of a built-in package (section 12).
 - **A file,** in `main`, in `bin` and after a name or a pin in an import, is a path from the package
   root: segments joined by `/`, none of them empty, `.` or `..`. It has no `\` and no `:`, which
   Windows reads as parts of a path. No segment ends in a `.` or a space, and none, or its part
@@ -170,7 +173,8 @@ github.com/someone/textdiff 0.2.1 h1:Zk3qM…=
   from: those of the project file, or the pins of a script.
 - Then one line per selected package: path, version, and the hash of its file tree (section 9).
   Fields are separated by one space. Lines are sorted by path in byte order, then by version. Every
-  line ends with a newline, and the file holds nothing else: no blank line and no other comment.
+  line ends with a newline, and the file holds nothing else: no blank line and no other comment. A
+  built-in package has the word `builtin` in place of the hash (section 12).
 - It holds no dependency edges, since each package's `ant.json` has them, and no dates, tool version
   or dev marker.
 - It lies beside the project file and is committed. The `ant.lock` of a dependency is not read.
@@ -648,7 +652,8 @@ it loads its packages from there, with no store, no `git` and no server.
 - **Where it runs.** As the four commands, it changes nothing in the store or in a tree of an
   `ant.vendor`, and says so with status 1.
 - **Which trees.** Every line of the lock, those that only test files reach too, since the lock does
-  not tell them apart.
+  not tell them apart. A line of a built-in package has no tree, and nothing is copied for it
+  (section 12).
 - **Where a tree comes from.** A directory that is there is kept when it is whole: it holds only
   regular files and directories, its files have the hash of its name (section 9), and it holds no
   other file, such as a `.DS_Store`. Otherwise it is removed, and the tree is taken from the
@@ -788,7 +793,138 @@ ant run github.com/ant-src/serve@latest               # the highest release
 - Only `ant run` takes a package. `ant check`, `ant test` and the `#!` line take files. An argument
   in the form of a package after `ant` with no command, as
   `ant github.com/ant-src/serve@1.2.0/cli.ant`, is status 2 with a message that names `ant run`.
+- A built-in package has no command: `ant run ant/image@0` is status 2 with a message that says so
+  (section 12).
 
 What it costs: `latest` asks the server on every run and runs a release that nobody read. And a
 package that is run has more trust than a dependency: its own lock and its own `ant.vendor` are
 read, where those of a dependency are not.
+
+## 12. Built-in packages
+
+```sh
+ant add ant/image
+```
+
+```json
+{ "dependencies": { "ant/image": "ant/image@0" } }
+```
+
+```ant
+import "ant/image" { Image }
+```
+
+A **built-in package** is a package written in Go and compiled into the `ant` command, as the
+standard library is. Unlike the standard library it is not in the prelude: a program imports it,
+under a name, at a version. Nothing is fetched for it. It is not in the store and has no hash, so a
+program whose packages are all built in needs no network and no `git`, also on its first run. The
+built-in packages of `ant` each have a document of their own, as `ant/image` has `image.md`.
+
+The words, exactly:
+
+- **A path** of a built-in package of `ant` is `ant/` and one word: a lower-case letter, then
+  lower-case letters and digits, as `ant/image`. `ant` has no `.`, so the path is never that of a
+  repository. Every other path whose first segment has no `.` is reserved, and is refused wherever a
+  path is read.
+- **A version** of a built-in package is one number, in digits, with no sign and no zero before
+  another digit: `ant/image@0`, `ant/image@12`. A requirement is for a built-in package when its
+  version is one number, and for a repository when it is three (section 1). A path under `ant/`
+  takes only one number: `ant/image@1.0.0` is an error.
+- **The line** of such a version is the version. So two versions of a built-in package are two
+  packages, as two lines of any package are (section 2).
+- **A name** in `ant.json` may be `ant/` and one word. Such a name stands only for the built-in
+  package of that path: `"ant/image": "ant/sqlite@1"` and `"ant/image": "example.com/image@1.0.0"`
+  are errors. `ant` alone names no dependency, so `import "ant/image"` never reads as the file
+  `image` of a dependency named `ant`. A built-in package may take a plain name too, as
+  `"image0": "ant/image@0"`, so that two versions can stand side by side.
+
+What a built-in package is to a program:
+
+- **One module.** The package is a declaration file (`ant-lang.md` section 10, Declaration files)
+  inside the host, and a Go function for each `func` in it. The declarations of the file are the
+  exports of the module. `ant check`, `ant doc` and an editor read the file from the host, as they
+  read `prelude.d.ant`. It has no other file: a file after its name or after its pin is an error. It
+  has no `ant.json`, so it requires nothing, and no `bin`, no test file and no internal file.
+- **In `ant.json`.** A built-in package is required as any package is, in `dependencies` or in
+  `devDependencies`, by a project or by a package. A file of a package imports it by the name its
+  own `ant.json` gives.
+- **Selection.** Its requirement is walked as any other and brings in no further one (section 2).
+  The line is the version, so the version that is asked for is the one that is selected. A program
+  may not hold one path both as a built-in package and as a repository, which only a path with a
+  host could be: the error names both versions.
+- **In the lock.** It has a line as any package, so the lock lists everything the program requires.
+  The line has the word `builtin` in place of the hash:
+
+  ```
+  ant/image 0 builtin
+  github.com/someone/thumbs 0.2.0 h1:Zk3qM…=
+  ```
+
+  A line has `builtin` when its version is one number and a hash when it is three, and a line with
+  the one and not the other makes the lock malformed. The digest counts the requirement as any
+  other, by the line `ant/image@0`, and a lock is in date by the same two rules (section 3).
+
+- **Loading.** A line of a built-in package is never fetched, and is not looked for in the store or
+  in `ant.vendor`. An import that reaches it binds the module from the host that runs the program.
+  When the host has no such package at that version, the import is an error with the code
+  `missing-module`, whose message names the host and the versions of the package that it has:
+  `cannot import "ant/image": this ant has no built-in package ant/image@1; it has ant/image@0`.
+  Only the imports that reach the package report it, so a lock with such a line does not stop a
+  program that never imports it.
+- **Identity.** The module is identified by the package's path and version. Two names for it are one
+  module and one set of types, and two versions are two.
+- **Scripts.** A program with no project file pins it as any package:
+  `import "ant/image@0" { Image }`. Nothing is fetched, and the version says which API the script
+  was written for. A bare `import "ant/image"` in such a program is an error whose message offers
+  the pin with the highest version the host has. In a program with a project file the pin is an
+  error, as for any package (section 4).
+- **What a version holds** grows with releases of Ant, as the prelude does. A function added to
+  `ant/image@0` changes no number, and nothing records which release of Ant a program needs. A
+  program that uses a function added later fails on an older `ant` as any use of an unknown member
+  does: in `ant check`, and under `ant run` when the line runs.
+- **Compatibility.** From version 1 on, a version never breaks: a release of Ant only adds to it. A
+  changed API is the next version, and the binary carries both, so a project moves when it chooses
+  and can hold both until then, each under its own name. A version from 1 on leaves the binary only
+  with a major release of Ant. Version 0 makes no promise: its API may change with any release of
+  Ant.
+
+The commands:
+
+- **`ant add ant/image`** names the entry by the path, `ant/image`, where a repository's entry is
+  named by its last segment, and writes the highest version that this `ant` has. With a version, as
+  `ant add ant/image@0`, this `ant` has to have that one. A name before the path gives a plain name,
+  as `ant add image0:ant/image@0`. A package that this `ant` does not have is a failure with status
+  1 whose message names the versions it has, when it has any.
+- An entry that has the path already keeps its version when none is written, as an entry of a
+  repository keeps its line. `ant add ant/image@1` moves it.
+- **`ant remove`** takes the name, `ant remove ant/image`.
+- **`ant update`** changes nothing for a built-in package, named or not, and asks no server about
+  it: its version is its line.
+- **`ant lock`** writes the line and does not ask whether this `ant` has the package. So a lock is
+  the same whichever `ant` writes it, and a load says what is missing.
+- The lines that a command prints for what changed are the same: `+ ant/image 0`.
+- **`ant vendor`** copies nothing for the line, and does not count it as a tree: a project whose
+  lock has no other line has no tree, as one with no dependencies (section 10). A command that
+  writes a lock prints no `ant.vendor lacks` line for it (section 6).
+- **`ant run ant/image@0`** is status 2:
+  `ant/image@0 is a built-in package, which has no command: a program imports it`. So is
+  `ant run ant/image` where the disk has no such file, and either argument after `ant` with no
+  command.
+- **`ant doc ant/image`** prints the package's doc and its declarations, and with a name after it
+  one declaration (`doc.md`).
+
+**Other hosts.** A built-in package belongs to the host that runs the program.
+
+- A Go program that embeds Ant has no built-in package until it adds one with `ant.WithPackage`,
+  those of the `ant` command too: embedding Ant links no package that the host did not ask for.
+- A host can build in packages of its own, under a path with a host name that it owns, in the form
+  of section 1, and a version of one number: `example.com/db@1`. `ant` does not have such a package.
+  A program that imports one loads only in its host, `ant add` refuses it, and `ant lock` writes its
+  line, so the project file of such a program is written by hand.
+- A host that gives a program no store of packages and no file system of sources still binds a
+  pinned import of a built-in package that it has. A name needs a project file, which such a host
+  does not read (section 5).
+- A host that gives the sources as a file system reads a project there (section 10), and binds the
+  built-in lines of its lock from what the host has. A program there with no project file may pin
+  built-in packages, and nothing else.
+- The wasm build, the online editor and the playground have no built-in package.
