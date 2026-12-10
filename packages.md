@@ -818,7 +818,8 @@ A **built-in package** is a package written in Go and compiled into the `ant` co
 standard library is. Unlike the standard library it is not in the prelude: a program imports it,
 under a name, at a version. Nothing is fetched for it. It is not in the store and has no hash, so a
 program whose packages are all built in needs no network and no `git`, also on its first run. The
-built-in packages of `ant` each have a document of their own, as `ant/image` has `image.md`.
+built-in packages of `ant` each have a document of their own: `ant/image` has `image.md`, and
+`ant/sqlite` has `sqlite.md`.
 
 The words, exactly:
 

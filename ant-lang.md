@@ -771,6 +771,9 @@ apart at run time.
 | a type parameter                                                                | its argument's               | none                       | as for its argument                          | as for its argument                         | only `null`, `void`, type parameters, and named types without type arguments |
 | an interface                                                                    | its value's                  | none                       | as for its value                             | as for its value                            | at most one, and only beside `null` and `void`                               |
 
+An opaque type of a built-in package (section 10, Declaration files), as `Db` of `ant/sqlite`, is a
+resource, in the row of `File.Handle`.
+
 A tag, the value a `type` declaration binds, is not a type in this table: no annotation names it. It
 compares by identity and renders as its type's name. Section 11 gives the full rendering of numbers,
 strings, and containers, and `stdlib.md` that of time values.
@@ -3345,11 +3348,11 @@ let Math.PI: float64
 - A `func` has a signature and no body. A parameter may carry a default, as in a declared function
   (section 6).
 - A `type` with no body, `type Regex.Pattern`, is **opaque**: its values come only from the
-  functions declared on it. In a host's declaration file `is` cannot test them, as for the
-  synchronization types (section 11). The prelude's own bodiless types are the exception the table
-  of Kinds lists (section 4): `Bytes` and `Html` are kinds of their own, and `Regex.Pattern` and the
-  time types carry a tag, so `is` tests them by name. A record type may give its fields defaults
-  (section 4, Field defaults).
+  functions declared on it. In a host's declaration file and in a built-in package's, `is` cannot
+  test them, as for the synchronization types (section 11). The prelude's own bodiless types are the
+  exception the table of Kinds lists (section 4): `Bytes` and `Html` are kinds of their own, and
+  `Regex.Pattern` and the time types carry a tag, so `is` tests them by name. A record type may give
+  its fields defaults (section 4, Field defaults).
 - A `let` is a constant of a namespace, `let Owner.NAME: T`, with a type and no initializer, and is
   always qualified. A `var` in a declaration file is a compile error.
 - An unqualified `func` or `type` is a name of the prelude's own, as `print` and `Result` are.
@@ -3371,8 +3374,10 @@ package's one module, and is read as a module, not as a part of the prelude:
   declaration is exported, and none takes a prelude name.
 - A `func` is declared on a type of the file, as `func Image.resize`, or on none, as in any module
   (section 6, Functions on types). No other owner can be named, a `type` is not qualified, and the
-  file declares no constant and no opaque type. So everything it declares is something a module
-  written in Ant could export, and an importer cannot tell which it is.
+  file declares no constant.
+- A `type` with no body, as `type Db` in `ant/sqlite` (`sqlite.md`), is opaque, as in a host's file:
+  its values come only from the package's functions, and they are resources (section 4, Kinds). Its
+  functions are declared on it, and a value reaches them through `.`.
 - A `func` has no body, since the host implements it, and states its return type, as every exported
   function does.
 - A default of a field or of a parameter is an expression as in a module, which names the prelude

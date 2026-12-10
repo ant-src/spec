@@ -10,6 +10,7 @@ Specification for Ant, a typed language with errors as values, pipes for data, a
 - [check.md](check.md) — `ant check`, its diagnostics and their codes
 - [packages.md](packages.md) — packages, `ant.json`, `ant.lock`, and the commands that change them
 - [image.md](image.md) — `ant/image`, the built-in package for PNG, JPEG and GIF
+- [sqlite.md](sqlite.md) — `ant/sqlite`, the built-in package for SQLite databases
 
 ## License
 
