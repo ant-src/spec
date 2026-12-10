@@ -253,12 +253,15 @@ The form of a column, and of a value written as a parameter:
   already returns `User | null`.
 - **TEXT that is not UTF-8** is read with U+FFFD in place of each bad sequence, as all text from
   outside is (`ant-lang.md` section 11, String).
-- **An instant is written as SQLite writes a time:** UTC with no offset and nine digits of a
-  second's fraction, `2026-12-09 10:00:00.500000000`, so that text order is time order and a
-  comparison with `datetime('now', '-1 hour')` or a `current_timestamp` column is right. An instant
-  reads that form and its own, `2026-12-09T10:00:00.5Z`, and SQLite's without a fraction, which
-  `current_timestamp` and `datetime(at)` write: SQLite's date functions take a time with no offset
-  as UTC. A year outside 0 to 9999 is written in the instant's own form.
+- **An instant is written as SQLite writes a time:** UTC with no offset, and with a second's
+  fraction up to its last digit that is not 0, `2026-12-09 10:00:00.5`. A whole second has no
+  fraction, `2026-12-09 10:00:00`, as `current_timestamp` and `datetime(at)` write it. So text order
+  is time order, and a comparison with `datetime('now', '-1 hour')` or a `current_timestamp` column
+  is right, equality too. `strftime('%f')` writes three digits, `10:00:00.500`, which is not equal
+  as text to the same instant. An instant reads that form and its own, `2026-12-09T10:00:00.5Z`, and
+  SQLite's without a fraction, which `current_timestamp` and `datetime(at)` write: SQLite's date
+  functions take a time with no offset as UTC. A year outside 0 to 9999 is written in the instant's
+  own form.
 - **Other time values are their strings,** as in JSON: `2026-12-09` for a `Time.PlainDate`. SQLite's
   date functions read these, and what they write reads back at the plain types: `date(at)` at
   `Time.PlainDate`, `datetime(at)` at `Time.PlainDateTime`.
