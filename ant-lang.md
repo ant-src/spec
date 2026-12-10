@@ -2439,8 +2439,8 @@ type Error.Kind = Error.NotExist | Error.Exist | Error.Permission
 The message is for a person and the kind is for the program. `Error.Kind` is an enumeration (section
 4, Tagged unions), tested with `is`: `r.error.kind is Error.NotExist` holds when what the call named
 is not there, whatever words the platform has for it. `stdlib.md` says when the library sets each
-kind. Most failures have none, and their `kind` is `null`, as it is in `Error{ message: "..." }`
-(section 4, Field defaults).
+kind, and a built-in package's page when the package does. Most failures have none, and their `kind`
+is `null`, as it is in `Error{ message: "..." }` (section 4, Field defaults).
 
 ```ant
 func readOr(path: string, fallback: string): Result[string, Error] {
@@ -3472,7 +3472,7 @@ type Result[T, E] = Ok[T] | Err[E]
 type Error = { message: string, kind: Error.Kind | null = null }   // the library's error type; see Result, Error, Panic, and Record
 type Error.Kind = Error.NotExist | Error.Exist | Error.Permission   // what failed, where the library can say (stdlib.md)
 type Error.NotExist = {}                         // nothing is at the path
-type Error.Exist = {}                            // something is at the path already, or a directory is not empty
+type Error.Exist = {}                            // something is at the path already, or a directory is not empty, or a row has the key
 type Error.Permission = {}                       // the OS denied the operation
 type Panic = { message: string, trace: Array[Panic.Frame] }   // a caught panic; see Result, Error, Panic, and Record
 type Panic.Frame = { function: string, path: string, line: int, column: int }   // innermost first in a trace

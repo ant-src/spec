@@ -317,8 +317,10 @@ The form of a column, and of a value written as a parameter:
   with years, months or weeks panics, as they have no fixed length.
 - **Errors of SQLite** are `Err` with SQLite's message, such as
   `constraint failed: UNIQUE constraint failed: users.id` and
-  `SQL logic error: no such table: user`. The messages are SQLite's and change with it. The kind is
-  `null`.
+  `SQL logic error: no such table: user`. The messages are SQLite's and change with it. A duplicate
+  key, which SQLite reports as a broken `UNIQUE` or `PRIMARY KEY` constraint, has the kind
+  `Error.Exist`, as a file that is there already has (`stdlib.md`). Every other error of SQLite has
+  the kind `null`.
 - **A connection has 256 MiB of memory.** A database in memory lives in it. A database in a file is
   not bounded by it, since its pages are read as needed.
 - **A connection whose state is not known,** after it ran out of memory or SQLite failed inside it,
@@ -461,7 +463,7 @@ db.get(type(int), "select name from users")
 db.exec("insert into users (name) values (:name)", Map{ nmae: "x" })
 // Err: no value for the parameter :name
 db.exec("insert into users (id, name) values (1, 'again')")
-// Err: constraint failed: UNIQUE constraint failed: users.id
+// Err: constraint failed: UNIQUE constraint failed: users.id, with the kind Error.Exist
 Db.open("missing.db", create: false)
 // Err: open missing.db: no such file or directory, with the kind Error.NotExist
 ```
