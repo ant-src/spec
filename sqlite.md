@@ -58,13 +58,17 @@ type Db
 // Value is what a column holds: SQLite's NULL, INTEGER, REAL, TEXT, and BLOB.
 type Value = null | int | float64 | string | Bytes
 
+// Param is a value a parameter takes. A bool is written as 0 or 1, an instant as SQLite writes a
+// time, in UTC, and another time value as its string.
+type Param = Value | bool | Time.Point | Time.Duration | Time.Zone
+
 // Params gives the parameters of a statement their values.
 //
 // An array gives them in order, for ? and ?2. A map gives them by name, for :name, @name, and
-// $name, and so does a record, by its fields. A bool is written as 0 or 1.
+// $name, and so does a record, by its fields.
 //
 // An array or a map of another element type is converted where it is passed: ids.map({ x }).
-type Params = Array[Value | bool] | Map[string, Value | bool] | {}
+type Params = Array[Param] | Map[string, Param] | {}
 
 // Changes is what a call of Db.exec changed: the rows it inserted, updated, or deleted, and the
 // rowid of the last row it inserted, 0 when it inserted none.
@@ -181,15 +185,15 @@ func Db.transaction(db: Db, f: func(): Result[void, Error], ctx: Context | null 
   with more fields than the statement uses is fine.
 - **Parameters go with one statement.** `exec` with parameters and more than one statement is `Err`:
   `Db.exec with parameters takes one statement, and the SQL has more`.
-- **Static and dynamic.** The elements of an array and the values of a map have the type
-  `Value | bool`. A record is any record, and each field the statement names is written by the value
-  it holds, by the table of section 2, Forms, so a field may also be another integer type, a named
-  primitive or a time value. In an array such a value is converted first, `int(id)`, and a time
-  value goes in through a record, since its string form is not the form it is stored in.
+- **Static and dynamic.** The elements of an array and the values of a map have the type `Param`: a
+  `Value`, a `bool`, or a time value. A record is any record, and each field the statement names is
+  written by the value it holds, so a field may also be another integer type or a named primitive.
+  In an array such a value is converted first, `int(id)`. Every value is written by the table of
+  section 2, Forms.
 - **Arrays and maps are invariant** (`ant-lang.md` section 4), so an `Array[int]` held in a variable
-  is not an `Array[Value | bool]`, and neither is an `Array[Value]`. Only a literal takes the type,
-  so a list built by the program is converted where it is passed: `ids.map({ x })` or `[...ids]`. A
-  list for `in` is one parameter through JSON: `where id in (select value from json_each(?))` with
+  is not an `Array[Param]`, and neither is an `Array[Value]`. Only a literal takes the type, so a
+  list built by the program is converted where it is passed: `ids.map({ x })` or `[...ids]`. A list
+  for `in` is one parameter through JSON: `where id in (select value from json_each(?))` with
   `[Json.stringify(ids)]`.
 
 ### Rows at a type
@@ -259,7 +263,7 @@ The form of a column, and of a value written as a parameter:
   date functions read these, and what they write reads back at the plain types: `date(at)` at
   `Time.PlainDate`, `datetime(at)` at `Time.PlainDateTime`.
 - **An instant's string is not its stored form,** so `"${since}"` as a parameter compares wrongly: a
-  space sorts before `T`. An instant goes in as a field of a record, which writes it as stored.
+  space sorts before `T`. An instant goes in as itself, `[since]`, which writes it as stored.
 - **A type with no SQLite form panics,** as a type with no JSON form does:
   `Db.query: User.tags: Array[string] has no SQLite form`. So does a record parameter whose named
   field holds such a value. Records, arrays, maps and functions inside a row have none.
@@ -422,9 +426,8 @@ try db.exec("create table events (at text not null, note text not null)")
 try db.exec("insert into events values (:at, :note)", Event{ at: Time.now(), note: "deployed" })
 try db.exec("insert into events values (?, ?)", ["2026-12-08 09:30:00", "tagged"])
 
-type Since = { since: Time.Instant }
 let since = try Time.parseInstant("2026-12-09T00:00:00Z")
-let recent = try db.query(type(Event), "select * from events where at >= :since", Since{ since })
+let recent = try db.query(type(Event), "select * from events where at >= ?", [since])
 // the first of the two, when run on 2026-12-09
 
 let days = try db.query(type(Total), "
